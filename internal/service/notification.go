@@ -386,7 +386,12 @@ func renderFeishuMessage(delivery domain.NotificationDelivery, openID string, co
 		{text("处理：" + handlingNote(delivery.EventType, payload))},
 	}
 	if test {
-		lines = append(lines, []map[string]any{text("这是一条测试消息，数据是示例，链接指向当前应用。")})
+		// 没配控制台地址时消息不带链接，提示里说清楚原因，不要让人以为链接丢了。
+		note := "这是一条测试消息，数据是示例。服务端没有配置 FORGE_CONSOLE_URL，正式告警不带应用链接。"
+		if consoleURL != "" && applicationSlug != "" {
+			note = "这是一条测试消息，数据是示例，链接指向当前应用。"
+		}
+		lines = append(lines, []map[string]any{text(note)})
 	}
 	if openID != "" {
 		label := "负责人："

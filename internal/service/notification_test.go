@@ -472,3 +472,17 @@ func (s *fakeNotificationSender) SendBotMessage(_ context.Context, webhookURL st
 	s.sent = append(s.sent, fakeSend{webhookURL: webhookURL, secret: secret, message: message})
 	return nil
 }
+
+// 没配控制台地址时测试消息不带链接，提示里要说明原因，不能写「链接指向当前应用」。
+func TestNotificationTestMessageExplainsMissingLink(t *testing.T) {
+	delivery := sampleNotificationDelivery(domain.NotificationChannel{ID: "notify-1"}, "car")
+
+	withoutURL := renderedJSON(t, renderFeishuMessage(delivery, "", "", true))
+	if strings.Contains(withoutURL, "链接指向当前应用") || !strings.Contains(withoutURL, "FORGE_CONSOLE_URL") || strings.Contains(withoutURL, `"tag":"a"`) {
+		t.Fatalf("expected no link and an explanation, got %s", withoutURL)
+	}
+	withURL := renderedJSON(t, renderFeishuMessage(delivery, "", "https://forge.example.com", true))
+	if !strings.Contains(withURL, "链接指向当前应用") || !strings.Contains(withURL, "https://forge.example.com/apps/car") {
+		t.Fatalf("expected link and matching note, got %s", withURL)
+	}
+}
