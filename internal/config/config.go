@@ -29,6 +29,8 @@ type Config struct {
 type AppConfig struct {
 	Env             string
 	ShutdownTimeout time.Duration
+	// ConsoleURL 是控制台的外部地址，通知消息里的链接用它拼接，来自 FORGE_CONSOLE_URL。为空时消息不带链接。
+	ConsoleURL string
 }
 
 type HTTPConfig struct {
@@ -277,6 +279,7 @@ func Load() (Config, error) {
 		App: AppConfig{
 			Env:             appEnv,
 			ShutdownTimeout: shutdownTimeout,
+			ConsoleURL:      strings.TrimRight(stringEnv("FORGE_CONSOLE_URL", ""), "/"),
 		},
 		HTTP: HTTPConfig{
 			Addr: stringEnv("HTTP_ADDR", ":8080"),

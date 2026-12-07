@@ -44,6 +44,7 @@ type Dependencies struct {
 	ModuleService              ModuleService
 	ReleaseService             ReleaseService
 	ReleaseChannelService      ReleaseChannelService
+	NotificationService        NotificationService
 	StorageService             StorageService
 	TestPlanService            TestPlanService
 	Postgres                   *pgxpool.Pool
@@ -257,6 +258,7 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 	registerBuildVariableRoutes(protectedAPI, deps.BuildVariableService, deps.AuthorizationService)
 	registerReleaseRoutes(protectedAPI, deps.ReleaseService, deps.AuthorizationService)
 	registerReleaseChannelRoutes(protectedAPI, deps.ReleaseChannelService, deps.AuthorizationService)
+	registerNotificationRoutes(protectedAPI, deps.NotificationService, deps.AuthorizationService)
 	registerArtifactSigningRoutes(protectedAPI, deps.ArtifactSigningService, deps.AuthorizationService)
 	registerReleaseHealthRoutes(protectedAPI, deps.ReleaseHealthService, deps.AuthorizationService)
 	registerArtifactPullStatsRoutes(protectedAPI, deps.ArtifactPullStatsService)

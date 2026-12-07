@@ -3,6 +3,9 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +21,8 @@ type fakeReleaseHealthRepository struct {
 	reported     map[string]bool
 	saved        []domain.ReleaseHealth
 	events       []domain.ReleaseEventKind
+	eventDetails []map[string]any
+	eventErr     error
 	locked       bool
 }
 
@@ -74,9 +79,10 @@ func (r *fakeReleaseHealthRepository) SaveReleaseHealth(_ context.Context, healt
 	return nil
 }
 
-func (r *fakeReleaseHealthRepository) RecordReleaseHealthEvent(_ context.Context, _ string, kind domain.ReleaseEventKind, _ map[string]any) error {
+func (r *fakeReleaseHealthRepository) RecordReleaseHealthEvent(_ context.Context, _ string, kind domain.ReleaseEventKind, detail map[string]any) error {
 	r.events = append(r.events, kind)
-	return nil
+	r.eventDetails = append(r.eventDetails, detail)
+	return r.eventErr
 }
 
 func (r *fakeReleaseHealthRepository) WithEvaluationLock(ctx context.Context, fn func(context.Context) error) (bool, error) {
@@ -88,11 +94,12 @@ func (r *fakeReleaseHealthRepository) WithEvaluationLock(ctx context.Context, fn
 
 type fakeReleaseDeactivator struct {
 	inputs []domain.ReleaseDeactivateInput
+	err    error
 }
 
 func (d *fakeReleaseDeactivator) DeactivateRelease(_ context.Context, input domain.ReleaseDeactivateInput) (domain.ReleaseRecord, domain.ReleaseRoute, error) {
 	d.inputs = append(d.inputs, input)
-	return domain.ReleaseRecord{}, domain.ReleaseRoute{}, nil
+	return domain.ReleaseRecord{}, domain.ReleaseRoute{}, d.err
 }
 
 const (
@@ -211,6 +218,10 @@ func TestReleaseHealthServiceEvaluatesAndStopsGray(t *testing.T) {
 	if len(deactivator.inputs) != 1 || deactivator.inputs[0].ID != "gray-1" || deactivator.inputs[0].Detail["auto"] != true || deactivator.inputs[0].ActorUserID != "" {
 		t.Fatalf("expected only gray-1 to be stopped by the system, got %+v", deactivator.inputs)
 	}
+	// 通知据 autoStop 给出处理说明：比例灰度会被自动停用，全量不会。
+	if repository.eventDetails[0]["autoStop"] != true || repository.eventDetails[1]["autoStop"] != false {
+		t.Fatalf("expected autoStop in event detail, got %v", repository.eventDetails)
+	}
 
 	repository.locked, repository.saved = true, nil
 	if err := service.Evaluate(context.Background()); err != nil || len(repository.saved) != 0 {
@@ -220,5 +231,34 @@ func TestReleaseHealthServiceEvaluatesAndStopsGray(t *testing.T) {
 	health, err := service.GetReleaseHealth(context.Background(), "not-a-uuid")
 	if !errors.Is(err, domain.ErrInvalidReleaseHealthInput) {
 		t.Fatalf("expected invalid release id, got %+v %v", health, err)
+	}
+}
+
+// 通知写不进去不能影响判定和自动停用：事件已提交，仓储返回 ErrNotificationEnqueueFailed，服务照常停用灰度。
+func TestReleaseHealthAutoStopSurvivesNotificationFailure(t *testing.T) {
+	policy := domain.DefaultReleaseHealthPolicy()
+	policy.Enabled = true
+	gray := domain.ReleaseHealthTarget{ReleaseID: "gray-1", ReleaseType: domain.ReleaseTypeGray, GrayStrategy: domain.ReleaseGrayStrategyPercentage, Policy: policy, BaselineReleaseID: "full-1"}
+	repository := &fakeReleaseHealthRepository{
+		targets:  []domain.ReleaseHealthTarget{gray},
+		counts:   map[string]domain.LaunchCounts{"gray-1": {Launched: 90, LaunchFailed: 10}, "full-1": {Launched: 99, LaunchFailed: 1}},
+		reported: map[string]bool{"gray-1": true},
+		eventErr: fmt.Errorf("%w: boom", domain.ErrNotificationEnqueueFailed),
+	}
+	deactivator := &fakeReleaseDeactivator{err: fmt.Errorf("%w: boom", domain.ErrNotificationEnqueueFailed)}
+	service := NewReleaseHealthService(repository, deactivator, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	if err := service.evaluateTarget(context.Background(), gray); err != nil {
+		t.Fatalf("notification failure must not fail evaluation, got %v", err)
+	}
+	if len(deactivator.inputs) != 1 || deactivator.inputs[0].ID != "gray-1" {
+		t.Fatalf("expected gray to be stopped even though the notification failed, got %+v", deactivator.inputs)
+	}
+
+	// 其他错误照常返回，不吞掉。
+	repository.eventErr = errors.New("database down")
+	deactivator.inputs = nil
+	if err := service.evaluateTarget(context.Background(), gray); err == nil || len(deactivator.inputs) != 0 {
+		t.Fatalf("expected real event errors to stop evaluation, got err=%v inputs=%d", err, len(deactivator.inputs))
 	}
 }

@@ -26,17 +26,25 @@ func queryReleaseIDs(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([
 }
 
 func insertReleaseEvent(ctx context.Context, tx pgx.Tx, releaseID string, kind domain.ReleaseEventKind, detail map[string]any, actorUserID string) error {
+	_, err := insertReleaseEventWithID(ctx, tx, releaseID, kind, detail, actorUserID)
+	return err
+}
+
+// insertReleaseEventWithID 写一条发布事件并返回它的 ID。需要在同一事务里关联通知投递时使用。
+func insertReleaseEventWithID(ctx context.Context, tx pgx.Tx, releaseID string, kind domain.ReleaseEventKind, detail map[string]any, actorUserID string) (int64, error) {
 	raw, err := json.Marshal(detail)
 	if err != nil {
-		return fmt.Errorf("encode release event detail: %w", err)
+		return 0, fmt.Errorf("encode release event detail: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `
+	var id int64
+	if err := tx.QueryRow(ctx, `
 		insert into release_events (release_id, kind, detail, actor_user_id)
 		values ($1, $2, $3, nullif($4, ''))
-	`, releaseID, kind, raw, actorUserID); err != nil {
-		return fmt.Errorf("insert release event: %w", err)
+		returning id
+	`, releaseID, kind, raw, actorUserID).Scan(&id); err != nil {
+		return 0, fmt.Errorf("insert release event: %w", err)
 	}
-	return nil
+	return id, nil
 }
 
 // DeactivateRelease 停用一条生效中的发布：发布记录和路由都标为失效，不会自动恢复其他发布。
@@ -79,9 +87,11 @@ func (r *ReleaseRepository) DeactivateRelease(ctx context.Context, input domain.
 	for key, value := range input.Detail {
 		detail[key] = value
 	}
-	if err := insertReleaseEvent(ctx, tx, input.ID, domain.ReleaseEventDeactivated, detail, input.ActorUserID); err != nil {
+	eventID, err := insertReleaseEventWithID(ctx, tx, input.ID, domain.ReleaseEventDeactivated, detail, input.ActorUserID)
+	if err != nil {
 		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, err
 	}
+	enqueueErr := enqueueReleaseNotificationsSafely(ctx, tx, input.ID, eventID, domain.ReleaseEventDeactivated, detail)
 	if err := tx.Commit(ctx); err != nil {
 		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, fmt.Errorf("commit deactivate release: %w", err)
 	}
@@ -93,6 +103,10 @@ func (r *ReleaseRepository) DeactivateRelease(ctx context.Context, input domain.
 	route, err := r.GetReleaseRoute(ctx, routeID)
 	if err != nil {
 		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, err
+	}
+	if enqueueErr != nil {
+		// 停用已经生效，只是通知没写进去，调用方记日志即可。
+		return record, route, fmt.Errorf("%w: %v", domain.ErrNotificationEnqueueFailed, enqueueErr)
 	}
 	return record, route, nil
 }

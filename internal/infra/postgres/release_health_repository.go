@@ -303,10 +303,18 @@ func (r *ReleaseHealthRepository) RecordReleaseHealthEvent(ctx context.Context, 
 		return fmt.Errorf("begin release health event: %w", err)
 	}
 	defer rollbackMigration(ctx, tx)
-	if err := insertReleaseEvent(ctx, tx, releaseID, kind, detail, ""); err != nil {
+	eventID, err := insertReleaseEventWithID(ctx, tx, releaseID, kind, detail, "")
+	if err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	enqueueErr := enqueueReleaseNotificationsSafely(ctx, tx, releaseID, eventID, kind, detail)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit release health event: %w", err)
+	}
+	if enqueueErr != nil {
+		return fmt.Errorf("%w: %v", domain.ErrNotificationEnqueueFailed, enqueueErr)
+	}
+	return nil
 }
 
 // WithEvaluationLock 用事务级 advisory lock 保证多个 API 实例里同一时间只有一个在判定；拿不到锁时不执行 fn，返回 false。

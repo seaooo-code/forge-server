@@ -265,6 +265,8 @@ func (s *ReleaseHealthService) evaluateTarget(ctx context.Context, target domain
 		return nil
 	}
 
+	isPercentageGray := target.ReleaseType == domain.ReleaseTypeGray && target.GrayStrategy == domain.ReleaseGrayStrategyPercentage
+	autoStop := isPercentageGray && target.Policy.AutoStopGray && s.deactivator != nil
 	detail := map[string]any{
 		"failureRate":    health.FailureRate,
 		"launchedUsers":  health.Counts.Launched,
@@ -272,17 +274,22 @@ func (s *ReleaseHealthService) evaluateTarget(ctx context.Context, target domain
 		"maxFailureRate": target.Policy.MaxFailureRate,
 		"minDelta":       target.Policy.MinDelta,
 		"windowMinutes":  target.Policy.WindowMinutes,
+		// autoStop 表示紧接着会自动停用这条灰度，通知据此给出准确的处理说明。
+		"autoStop": autoStop,
 	}
 	if health.BaselineFailureRate != nil {
 		detail["baselineFailureRate"] = *health.BaselineFailureRate
 	}
 	if err := s.repository.RecordReleaseHealthEvent(ctx, target.ReleaseID, domain.ReleaseEventHealthUnhealthy, detail); err != nil {
-		return err
+		// 通知没写进去不影响判定和自动停用，事件本身已经提交。
+		if !errors.Is(err, domain.ErrNotificationEnqueueFailed) {
+			return err
+		}
+		s.logger.ErrorContext(ctx, "enqueue release health notification failed", "release", target.ReleaseID, "error", err)
 	}
 	s.logger.WarnContext(ctx, "release unhealthy", "release", target.ReleaseID, "failureRate", health.FailureRate, "users", health.Counts.Launched+health.Counts.LaunchFailed)
 
-	isPercentageGray := target.ReleaseType == domain.ReleaseTypeGray && target.GrayStrategy == domain.ReleaseGrayStrategyPercentage
-	if !isPercentageGray || !target.Policy.AutoStopGray || s.deactivator == nil {
+	if !autoStop {
 		return nil
 	}
 	autoDetail := map[string]any{"auto": true}
@@ -296,6 +303,11 @@ func (s *ReleaseHealthService) evaluateTarget(ctx context.Context, target domain
 	})
 	if errors.Is(err, domain.ErrReleaseNotActive) {
 		// 判定期间已被人工停用或被新发布替换，不需要再处理。
+		return nil
+	}
+	if errors.Is(err, domain.ErrNotificationEnqueueFailed) {
+		// 停用已经生效，只是通知没写进去。
+		s.logger.ErrorContext(ctx, "enqueue auto deactivation notification failed", "release", target.ReleaseID, "error", err)
 		return nil
 	}
 	return err

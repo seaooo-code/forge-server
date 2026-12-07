@@ -108,6 +108,10 @@ func baseOpenAPIDocument() *openapi3.T {
 				Name:        "Users",
 				Description: "Users of the current tenant.",
 			},
+			{
+				Name:        "Notifications",
+				Description: "Application notification channels (Feishu group bots) and their deliveries.",
+			},
 		},
 		Paths: openapi3.NewPaths(
 			openapi3.WithPath("/healthz", &openapi3.PathItem{
@@ -1159,6 +1163,85 @@ func baseOpenAPIDocument() *openapi3.T {
 					return op
 				}(),
 			}),
+			openapi3.WithPath("/api/v1/applications/{slug}/notification-channels", &openapi3.PathItem{
+				Get: func() *openapi3.Operation {
+					op := operation("listNotificationChannels", "List notification channels of an application", []string{"Notifications"}, responses(
+						response(http.StatusOK, "Notification channels. Webhook URLs and secrets are never returned.", schemaRef("NotificationChannelsResponse")),
+						response(http.StatusNotFound, "Application not found.", schemaRef("ErrorResponse")),
+					))
+					op.Parameters = openapi3.Parameters{
+						{Value: openapi3.NewPathParameter("slug").WithRequired(true).WithSchema(stringSchema("slug."))},
+					}
+					return op
+				}(),
+				Post: func() *openapi3.Operation {
+					op := operation("createNotificationChannel", "Create a Feishu group bot notification channel", []string{"Notifications"}, responses(
+						response(http.StatusCreated, "Channel created.", schemaRef("NotificationChannelDetailResponse")),
+						response(http.StatusBadRequest, "Invalid channel request, including a webhook URL that is not a Feishu bot URL.", schemaRef("ErrorResponse")),
+						response(http.StatusNotFound, "Application not found.", schemaRef("ErrorResponse")),
+						response(http.StatusServiceUnavailable, "Secret box is not configured.", schemaRef("ErrorResponse")),
+					))
+					op.Parameters = openapi3.Parameters{
+						{Value: openapi3.NewPathParameter("slug").WithRequired(true).WithSchema(stringSchema("slug."))},
+					}
+					op.RequestBody = requestBody("Channel payload.", schemaRef("NotificationChannelCreateRequest"))
+					return op
+				}(),
+			}),
+			openapi3.WithPath("/api/v1/applications/{slug}/notification-channels/{id}", &openapi3.PathItem{
+				Patch: func() *openapi3.Operation {
+					op := operation("updateNotificationChannel", "Update a notification channel. Empty webhookUrl or secret keeps the stored value.", []string{"Notifications"}, responses(
+						response(http.StatusOK, "Channel updated.", schemaRef("NotificationChannelDetailResponse")),
+						response(http.StatusBadRequest, "Invalid channel request.", schemaRef("ErrorResponse")),
+						response(http.StatusNotFound, "Channel not found.", schemaRef("ErrorResponse")),
+					))
+					op.Parameters = openapi3.Parameters{
+						{Value: openapi3.NewPathParameter("slug").WithRequired(true).WithSchema(stringSchema("slug."))},
+						{Value: openapi3.NewPathParameter("id").WithRequired(true).WithSchema(stringSchema("id."))},
+					}
+					op.RequestBody = requestBody("Channel payload.", schemaRef("NotificationChannelUpdateRequest"))
+					return op
+				}(),
+				Delete: func() *openapi3.Operation {
+					op := operation("deleteNotificationChannel", "Delete a notification channel", []string{"Notifications"}, responses(
+						responseNoBody(http.StatusNoContent, "Channel deleted."),
+						response(http.StatusNotFound, "Channel not found.", schemaRef("ErrorResponse")),
+					))
+					op.Parameters = openapi3.Parameters{
+						{Value: openapi3.NewPathParameter("slug").WithRequired(true).WithSchema(stringSchema("slug."))},
+						{Value: openapi3.NewPathParameter("id").WithRequired(true).WithSchema(stringSchema("id."))},
+					}
+					return op
+				}(),
+			}),
+			openapi3.WithPath("/api/v1/applications/{slug}/notification-channels/{id}/test", &openapi3.PathItem{
+				Post: func() *openapi3.Operation {
+					op := operation("testNotificationChannel", "Send a sample message to the channel synchronously, mentioning the current user", []string{"Notifications"}, responses(
+						response(http.StatusOK, "Sample message delivered.", schemaRef("NotificationTestResponse")),
+						response(http.StatusForbidden, "Only users who can update the application can test channels.", schemaRef("ErrorResponse")),
+						response(http.StatusBadGateway, "Feishu rejected the message; message carries the reason.", schemaRef("ErrorResponse")),
+						response(http.StatusNotFound, "Channel not found.", schemaRef("ErrorResponse")),
+					))
+					op.Parameters = openapi3.Parameters{
+						{Value: openapi3.NewPathParameter("slug").WithRequired(true).WithSchema(stringSchema("slug."))},
+						{Value: openapi3.NewPathParameter("id").WithRequired(true).WithSchema(stringSchema("id."))},
+					}
+					return op
+				}(),
+			}),
+			openapi3.WithPath("/api/v1/applications/{slug}/notification-channels/{id}/deliveries", &openapi3.PathItem{
+				Get: func() *openapi3.Operation {
+					op := operation("listNotificationDeliveries", "List the most recent deliveries of a channel", []string{"Notifications"}, responses(
+						response(http.StatusOK, "Recent deliveries, newest first.", schemaRef("NotificationDeliveriesResponse")),
+						response(http.StatusNotFound, "Channel not found.", schemaRef("ErrorResponse")),
+					))
+					op.Parameters = openapi3.Parameters{
+						{Value: openapi3.NewPathParameter("slug").WithRequired(true).WithSchema(stringSchema("slug."))},
+						{Value: openapi3.NewPathParameter("id").WithRequired(true).WithSchema(stringSchema("id."))},
+					}
+					return op
+				}(),
+			}),
 			openapi3.WithPath("/api/v1/feishu/users", &openapi3.PathItem{
 				Post: func() *openapi3.Operation {
 					op := operation("resolveFeishuUser", "Create or update the current tenant's user for a Feishu directory search result", []string{"Feishu"}, responses(
@@ -1373,6 +1456,14 @@ func baseOpenAPIDocument() *openapi3.T {
 				"User":                                   schemaValue(userSchema()),
 				"UserDetailResponse":                     schemaValue(objectSchema("user").WithPropertyRef("user", schemaRef("User"))),
 				"UsersResponse":                          schemaValue(objectSchema("users").WithPropertyRef("users", arraySchemaRef("User"))),
+				"NotificationChannel":                    schemaValue(notificationChannelSchema()),
+				"NotificationChannelsResponse":           schemaValue(objectSchema("channels").WithPropertyRef("channels", arraySchemaRef("NotificationChannel"))),
+				"NotificationChannelDetailResponse":      schemaValue(objectSchema("channel").WithPropertyRef("channel", schemaRef("NotificationChannel"))),
+				"NotificationChannelCreateRequest":       schemaValue(notificationChannelRequestSchema(true)),
+				"NotificationChannelUpdateRequest":       schemaValue(notificationChannelRequestSchema(false)),
+				"NotificationDelivery":                   schemaValue(notificationDeliverySchema()),
+				"NotificationTestResponse":               schemaValue(objectSchema("mentioned").WithProperty("mentioned", boolSchema("Whether the sample message mentioned the current user. False when the user has no Feishu identity under the channel tenant's app."))),
+				"NotificationDeliveriesResponse":         schemaValue(objectSchema("deliveries").WithPropertyRef("deliveries", arraySchemaRef("NotificationDelivery"))),
 				"FeishuUserSearchItem":                   schemaValue(feishuUserSearchItemSchema()),
 				"FeishuUserSearchResponse":               schemaValue(feishuUserSearchResponseSchema()),
 			},
@@ -3090,6 +3181,56 @@ func feishuUserSearchResponseSchema() *openapi3.Schema {
 		WithPropertyRef("users", arraySchemaRef("FeishuUserSearchItem")).
 		WithProperty("hasMore", boolSchema("Whether more users are available.")).
 		WithProperty("pageToken", stringSchema("Token for the next page."))
+}
+
+func notificationEventSchema() *openapi3.Schema {
+	return enumStringSchema("Subscribed event.", string(domain.NotificationEventHealthUnhealthy), string(domain.NotificationEventReleaseAutoDeactivated))
+}
+
+func notificationChannelSchema() *openapi3.Schema {
+	return objectSchema("id", "name", "type", "webhookPreview", "hasSecret", "events", "enabled", "createdAt", "updatedAt").
+		WithProperty("id", stringSchema("Channel id.")).
+		WithProperty("name", stringSchema("Display name.")).
+		WithProperty("type", enumStringSchema("Channel type.", string(domain.NotificationChannelTypeFeishuBot))).
+		WithProperty("webhookPreview", stringSchema("Last characters of the webhook URL, enough to tell bots apart. The full URL is never returned.")).
+		WithProperty("hasSecret", boolSchema("Whether a signing secret is stored.")).
+		WithProperty("events", func() *openapi3.Schema {
+			schema := stringArraySchema("Subscribed events.")
+			schema.Items = schemaValue(notificationEventSchema())
+			return schema
+		}()).
+		WithProperty("enabled", boolSchema("Disabled channels receive nothing.")).
+		WithProperty("createdAt", dateTimeSchema("Creation time.")).
+		WithProperty("updatedAt", dateTimeSchema("Last update time."))
+}
+
+func notificationChannelRequestSchema(create bool) *openapi3.Schema {
+	required := []string{"name", "events", "enabled"}
+	if create {
+		required = append(required, "type", "webhookUrl")
+	}
+	return objectSchema(required...).
+		WithProperty("name", stringSchema("Display name, at most 64 characters.")).
+		WithProperty("type", enumStringSchema("Channel type. Only feishu_bot is supported.", string(domain.NotificationChannelTypeFeishuBot))).
+		WithProperty("webhookUrl", stringSchema("Feishu group bot webhook, https://open.feishu.cn/open-apis/bot/v2/hook/<token>. Empty on update keeps the stored URL.")).
+		WithProperty("secret", stringSchema("Signing secret of the bot, if signature verification is enabled. Empty on update keeps the stored secret.")).
+		WithProperty("events", func() *openapi3.Schema {
+			schema := stringArraySchema("Events to notify. At least one.")
+			schema.Items = schemaValue(notificationEventSchema())
+			return schema
+		}()).
+		WithProperty("enabled", boolSchema("Whether the channel receives notifications."))
+}
+
+func notificationDeliverySchema() *openapi3.Schema {
+	return objectSchema("id", "eventType", "status", "attempts", "lastError", "createdAt").
+		WithProperty("id", int32Schema("Delivery id.")).
+		WithProperty("eventType", notificationEventSchema()).
+		WithProperty("status", enumStringSchema("Delivery status. sending means claimed by a dispatcher; it returns to pending when its lease expires.", "pending", "sending", "sent", "failed")).
+		WithProperty("attempts", int32Schema("Attempts so far, at most six.")).
+		WithProperty("lastError", stringSchema("Reason of the last failure, empty when sent.")).
+		WithProperty("createdAt", dateTimeSchema("Creation time.")).
+		WithProperty("sentAt", dateTimeSchema("Time the message was delivered, if it was."))
 }
 
 func objectSchema(required ...string) *openapi3.Schema {

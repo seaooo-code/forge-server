@@ -38,9 +38,10 @@ docker run --rm -p 18082:8080 --env-file <环境变量文件> forge-server:local
 | --- | --- |
 | `APP_ENV` | 环境名，例如 `test` |
 | `POSTGRES_DSN` | 数据库连接串 |
-| `FORGE_SECRET_KEY` | 加密代码源凭证、webhook secret、密钥变量的主密钥（32 字节 base64）。**部署后不能更换**，否则已加密的数据无法解密 |
+| `FORGE_SECRET_KEY` | 加密代码源凭证、webhook secret、密钥变量、通知通道 Webhook 的主密钥（32 字节 base64）。**部署后不能更换**，否则已加密的数据无法解密 |
 | `HTTP_CORS_ALLOW_ORIGINS` | 同域部署时填前端域名即可；前后端不同域时必须填前端域名 |
 | `FORGE_METRICS_TOKEN` | 可选，`/metrics` 的 Bearer 令牌 |
+| `FORGE_CONSOLE_URL` | 可选，控制台的外部地址，例如 `https://forge.example.com`。通知消息里的「打开应用」链接用它拼接，不配置时消息不带链接 |
 
 `FORGE_SECRET_KEY`、`POSTGRES_DSN` 放在平台的密钥配置里，不要写进镜像、代码仓库或流水线变量明文。
 

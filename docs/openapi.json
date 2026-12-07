@@ -4016,6 +4016,269 @@
         ],
         "type": "object"
       },
+      "NotificationChannel": {
+        "properties": {
+          "createdAt": {
+            "description": "Creation time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Disabled channels receive nothing.",
+            "type": "boolean"
+          },
+          "events": {
+            "description": "Subscribed events.",
+            "items": {
+              "description": "Subscribed event.",
+              "enum": [
+                "release.health_unhealthy",
+                "release.auto_deactivated"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hasSecret": {
+            "description": "Whether a signing secret is stored.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Channel id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Channel type.",
+            "enum": [
+              "feishu_bot"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Last update time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "webhookPreview": {
+            "description": "Last characters of the webhook URL, enough to tell bots apart. The full URL is never returned.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "webhookPreview",
+          "hasSecret",
+          "events",
+          "enabled",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "NotificationChannelCreateRequest": {
+        "properties": {
+          "enabled": {
+            "description": "Whether the channel receives notifications.",
+            "type": "boolean"
+          },
+          "events": {
+            "description": "Events to notify. At least one.",
+            "items": {
+              "description": "Subscribed event.",
+              "enum": [
+                "release.health_unhealthy",
+                "release.auto_deactivated"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Display name, at most 64 characters.",
+            "type": "string"
+          },
+          "secret": {
+            "description": "Signing secret of the bot, if signature verification is enabled. Empty on update keeps the stored secret.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Channel type. Only feishu_bot is supported.",
+            "enum": [
+              "feishu_bot"
+            ],
+            "type": "string"
+          },
+          "webhookUrl": {
+            "description": "Feishu group bot webhook, https://open.feishu.cn/open-apis/bot/v2/hook/\u003ctoken\u003e. Empty on update keeps the stored URL.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "events",
+          "enabled",
+          "type",
+          "webhookUrl"
+        ],
+        "type": "object"
+      },
+      "NotificationChannelDetailResponse": {
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/NotificationChannel"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "type": "object"
+      },
+      "NotificationChannelUpdateRequest": {
+        "properties": {
+          "enabled": {
+            "description": "Whether the channel receives notifications.",
+            "type": "boolean"
+          },
+          "events": {
+            "description": "Events to notify. At least one.",
+            "items": {
+              "description": "Subscribed event.",
+              "enum": [
+                "release.health_unhealthy",
+                "release.auto_deactivated"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Display name, at most 64 characters.",
+            "type": "string"
+          },
+          "secret": {
+            "description": "Signing secret of the bot, if signature verification is enabled. Empty on update keeps the stored secret.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Channel type. Only feishu_bot is supported.",
+            "enum": [
+              "feishu_bot"
+            ],
+            "type": "string"
+          },
+          "webhookUrl": {
+            "description": "Feishu group bot webhook, https://open.feishu.cn/open-apis/bot/v2/hook/\u003ctoken\u003e. Empty on update keeps the stored URL.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "events",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "NotificationChannelsResponse": {
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationChannel"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "type": "object"
+      },
+      "NotificationDeliveriesResponse": {
+        "properties": {
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationDelivery"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "deliveries"
+        ],
+        "type": "object"
+      },
+      "NotificationDelivery": {
+        "properties": {
+          "attempts": {
+            "description": "Attempts so far, at most six.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "createdAt": {
+            "description": "Creation time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "eventType": {
+            "description": "Subscribed event.",
+            "enum": [
+              "release.health_unhealthy",
+              "release.auto_deactivated"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "Delivery id.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastError": {
+            "description": "Reason of the last failure, empty when sent.",
+            "type": "string"
+          },
+          "sentAt": {
+            "description": "Time the message was delivered, if it was.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "Delivery status. sending means claimed by a dispatcher; it returns to pending when its lease expires.",
+            "enum": [
+              "pending",
+              "sending",
+              "sent",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "eventType",
+          "status",
+          "attempts",
+          "lastError",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "NotificationTestResponse": {
+        "properties": {
+          "mentioned": {
+            "description": "Whether the sample message mentioned the current user. False when the user has no Feishu identity under the channel tenant's app.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mentioned"
+        ],
+        "type": "object"
+      },
       "Pagination": {
         "properties": {
           "page": {
@@ -7632,6 +7895,355 @@
         "summary": "Update application member role",
         "tags": [
           "Applications"
+        ]
+      }
+    },
+    "/api/v1/applications/{slug}/notification-channels": {
+      "get": {
+        "operationId": "listNotificationChannels",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelsResponse"
+                }
+              }
+            },
+            "description": "Notification channels. Webhook URLs and secrets are never returned."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Application not found."
+          }
+        },
+        "summary": "List notification channels of an application",
+        "tags": [
+          "Notifications"
+        ]
+      },
+      "post": {
+        "operationId": "createNotificationChannel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelCreateRequest"
+              }
+            }
+          },
+          "description": "Channel payload.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelDetailResponse"
+                }
+              }
+            },
+            "description": "Channel created."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid channel request, including a webhook URL that is not a Feishu bot URL."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Application not found."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Secret box is not configured."
+          }
+        },
+        "summary": "Create a Feishu group bot notification channel",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/applications/{slug}/notification-channels/{id}": {
+      "delete": {
+        "operationId": "deleteNotificationChannel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "slug.",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Channel deleted."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Channel not found."
+          }
+        },
+        "summary": "Delete a notification channel",
+        "tags": [
+          "Notifications"
+        ]
+      },
+      "patch": {
+        "operationId": "updateNotificationChannel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "slug.",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelUpdateRequest"
+              }
+            }
+          },
+          "description": "Channel payload.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelDetailResponse"
+                }
+              }
+            },
+            "description": "Channel updated."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid channel request."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Channel not found."
+          }
+        },
+        "summary": "Update a notification channel. Empty webhookUrl or secret keeps the stored value.",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/applications/{slug}/notification-channels/{id}/deliveries": {
+      "get": {
+        "operationId": "listNotificationDeliveries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "slug.",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDeliveriesResponse"
+                }
+              }
+            },
+            "description": "Recent deliveries, newest first."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Channel not found."
+          }
+        },
+        "summary": "List the most recent deliveries of a channel",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/applications/{slug}/notification-channels/{id}/test": {
+      "post": {
+        "operationId": "testNotificationChannel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "slug.",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationTestResponse"
+                }
+              }
+            },
+            "description": "Sample message delivered."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only users who can update the application can test channels."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Channel not found."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Feishu rejected the message; message carries the reason."
+          }
+        },
+        "summary": "Send a sample message to the channel synchronously, mentioning the current user",
+        "tags": [
+          "Notifications"
         ]
       }
     },
@@ -16261,6 +16873,10 @@
     {
       "description": "Users of the current tenant.",
       "name": "Users"
+    },
+    {
+      "description": "Application notification channels (Feishu group bots) and their deliveries.",
+      "name": "Notifications"
     },
     {
       "description": "Test plans: per-requirement sets of module builds delivered to a list of client user ids.",

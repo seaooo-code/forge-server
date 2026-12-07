@@ -33,6 +33,8 @@ type App struct {
 	pullStats *service.ArtifactPullStatsService
 	// releaseHealth 在后台写入启动结果统计并判定发布健康，关闭时在断开数据库前写入最后一批。
 	releaseHealth *service.ReleaseHealthService
+	// notifications 在后台投递发布健康相关的通知，见 docs/notifications.md。
+	notifications *service.NotificationService
 	server        *echo.Echo
 	postgres      *pgxpool.Pool
 	otel          otelinfra.ShutdownFunc
@@ -125,6 +127,14 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	}
 	feishuAuthService := service.NewFeishuAuthService(feishuClient, userRepository, tenantService)
 	feishuContactService := service.NewFeishuContactService(feishuClient, userRepository)
+	// 通知通道的 Webhook 和签名密钥用 FORGE_SECRET_KEY 加密，投递由 API 进程里的 dispatcher 发送。
+	notificationService := service.NewNotificationService(
+		postgres.NewNotificationRepository(postgresPool),
+		buildVariableSecrets,
+		feishuinfra.NewBotSender(),
+		cfg.App.ConsoleURL,
+		logger,
+	)
 	dashboardService := service.NewDashboardService(service.DashboardDependencies{
 		ApplicationService:         applicationService,
 		ModuleService:              moduleService,
@@ -156,6 +166,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		ModuleService:              moduleService,
 		ReleaseService:             releaseService,
 		ReleaseChannelService:      service.NewReleaseChannelService(postgres.NewReleaseChannelRepository(postgresPool)),
+		NotificationService:        notificationService,
 		ArtifactSigningService:     service.NewArtifactSigningService(postgres.NewSigningKeyRepository(postgresPool), buildVariableSecrets),
 		ReleaseHealthService:       releaseHealthService,
 		ArtifactPullStatsService:   pullStatsService,
@@ -170,6 +181,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		buildLogService: buildLogService,
 		pullStats:       pullStatsService,
 		releaseHealth:   releaseHealthService,
+		notifications:   notificationService,
 		server:          server,
 		postgres:        postgresPool,
 		otel:            otelShutdown,
@@ -219,6 +231,9 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	if a.releaseHealth != nil {
 		go a.releaseHealth.Run(backgroundCtx)
+	}
+	if a.notifications != nil {
+		go a.notifications.Run(backgroundCtx)
 	}
 
 	go func() {
