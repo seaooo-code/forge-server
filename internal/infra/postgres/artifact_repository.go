@@ -11,7 +11,8 @@ import (
 )
 
 type ArtifactRepository struct {
-	pool artifactQuerier
+	pool    artifactQuerier
+	secrets SecretBox
 }
 
 type artifactQuerier interface {
@@ -19,8 +20,9 @@ type artifactQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func NewArtifactRepository(pool artifactQuerier) *ArtifactRepository {
-	return &ArtifactRepository{pool: pool}
+// NewArtifactRepository 的 secrets 用于解密构建记录关联的 S3 Secret Access Key。
+func NewArtifactRepository(pool artifactQuerier, secrets SecretBox) *ArtifactRepository {
+	return &ArtifactRepository{pool: pool, secrets: secrets}
 }
 
 func (r *ArtifactRepository) GetArtifactBuildRecord(ctx context.Context, input domain.ArtifactDownloadInput) (domain.BuildRecord, error) {
@@ -39,7 +41,7 @@ func (r *ArtifactRepository) GetArtifactBuildRecord(ctx context.Context, input d
 			and e.code = $3
 			and br.id = $4
 			and ($5::text = '' or a.tenant_id = $5)
-	`), input.ApplicationSlug, input.ModuleID, input.Environment, input.BuildRecordID, tenantID))
+	`), input.ApplicationSlug, input.ModuleID, input.Environment, input.BuildRecordID, tenantID), r.secrets)
 	if err != nil {
 		if errors.Is(err, domain.ErrBuildRecordNotFound) {
 			return domain.BuildRecord{}, domain.ErrArtifactNotFound

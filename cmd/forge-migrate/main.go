@@ -9,6 +9,7 @@ import (
 
 	"forge-server/internal/config"
 	"forge-server/internal/infra/postgres"
+	"forge-server/internal/infra/secretbox"
 )
 
 func main() {
@@ -17,6 +18,13 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		logger.Error("load config failed", "error", err)
+		os.Exit(1)
+	}
+
+	// 部分迁移要加密存量明文（见 postgres.dataMigrations），需要与 forge-server 相同的 FORGE_SECRET_KEY。
+	secrets, err := secretbox.New(cfg.Security.SecretKey)
+	if err != nil {
+		logger.Error("initialize secretbox failed", "error", err)
 		os.Exit(1)
 	}
 
@@ -30,7 +38,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	if err := postgres.RunMigrations(ctx, pool, "migrations"); err != nil {
+	if err := postgres.RunMigrations(ctx, pool, "migrations", secrets); err != nil {
 		logger.Error("run postgres migrations failed", "error", err)
 		os.Exit(1)
 	}

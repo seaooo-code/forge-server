@@ -39,8 +39,8 @@ func seedIntegrationModule(t *testing.T, pool *pgxpool.Pool) (string, string) {
 	for _, statement := range []string{
 		`insert into tenants (id, name, status, sort_order) select 'tnt-' || $2::text, 't', 'active', 1 where $1::text <> ''`,
 		`insert into users (id, tenant_id, name) select $1::text, 'tnt-' || $2::text, 'tester' || $2::text`,
-		`insert into storage_configurations (id, tenant_id, name, adapter, bucket, endpoint, region, owner_user_id, access_key_id, secret_access_key, status, sort_order)
-			values ('storage-' || $2::text, 'tnt-' || $2, 's', 'S3', 'b', 'http://s3.example.com', 'r', $1, 'k', 's', 'healthy', 1)`,
+		`insert into storage_configurations (id, tenant_id, name, adapter, bucket, endpoint, region, owner_user_id, access_key_id, secret_access_key_encrypted, status, sort_order)
+			values ('storage-' || $2::text, 'tnt-' || $2, 's', 'S3', 'b', 'http://s3.example.com', 'r', $1, 'k', '', 'healthy', 1)`,
 		`insert into environments (id, tenant_id, code, name, status, tone, description, storage_configuration_id, sort_order)
 			select 'envid-' || $2::text, 'tnt-' || $2, 'env-' || $2::text, 'e', 'healthy', 'blue', '', 'storage-' || $2::text, 1 where $1::text <> ''`,
 		`insert into applications (id, tenant_id, slug, name, status, platform, owner_user_id, description, sort_order)
@@ -60,7 +60,7 @@ func seedIntegrationModule(t *testing.T, pool *pgxpool.Pool) (string, string) {
 func TestIntegrationBuildNumberConcurrentAllocation(t *testing.T) {
 	pool := newIntegrationPool(t)
 	moduleID, environment := seedIntegrationModule(t, pool)
-	repository := NewBuildRepository(pool)
+	repository := NewBuildRepository(pool, integrationSecrets(t))
 
 	const workers = 24
 	numbers := make([]int64, workers)
@@ -149,7 +149,7 @@ func TestIntegrationBuildAdapterLifecycle(t *testing.T) {
 		t.Fatal("expected referenced adapter delete to fail")
 	}
 
-	builds := NewBuildRepository(pool)
+	builds := NewBuildRepository(pool, integrationSecrets(t))
 	record, err := builds.CreateBuildRecord(ctx, domain.BuildRecordInput{ModuleID: moduleID, Environment: environment, TriggerType: domain.BuildTriggerTypeManual})
 	if err != nil || record.BuildMode != domain.BuildModeAdapter || record.ModuleBuildAdapterID != adapter.ID || record.ModuleBuildAdapterParams["entry"] != "index.js" {
 		t.Fatalf("unexpected build record %#v, %v", record, err)

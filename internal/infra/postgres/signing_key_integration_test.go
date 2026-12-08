@@ -13,7 +13,7 @@ func TestIntegrationSigningKeysAndSignedReleases(t *testing.T) {
 	f := newChannelFixture(t)
 	ctx := integrationCtx()
 	keys := NewSigningKeyRepository(f.pool)
-	builds := NewBuildRepository(f.pool)
+	builds := NewBuildRepository(f.pool, integrationSecrets(t))
 
 	if err := keys.SetRequireSignedReleases(ctx, f.slug, true); !errors.Is(err, domain.ErrSigningKeyRequired) {
 		t.Fatalf("expected signing key required, got %v", err)

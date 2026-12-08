@@ -40,30 +40,31 @@ func NewWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Wo
 		return nil, err
 	}
 
-	if err := postgres.RunMigrations(ctx, postgresPool, "migrations"); err != nil {
+	// 所有加密字段共用一个 secretbox：迁移要用它加密存量明文，仓储和 service 用它加解密。
+	secrets, err := secretbox.New(cfg.Security.SecretKey)
+	if err != nil {
+		postgresPool.Close()
+		cleanupOTel()
+		return nil, fmt.Errorf("initialize secretbox: %w", err)
+	}
+
+	if err := postgres.RunMigrations(ctx, postgresPool, "migrations", secrets); err != nil {
 		postgresPool.Close()
 		cleanupOTel()
 		return nil, fmt.Errorf("run postgres migrations: %w", err)
 	}
 
-	buildRepository := postgres.NewBuildRepository(postgresPool)
-	codeSourceRepository := postgres.NewCodeSourceRepository(postgresPool)
+	buildRepository := postgres.NewBuildRepository(postgresPool, secrets)
+	codeSourceRepository := postgres.NewCodeSourceRepository(postgresPool, secrets)
 	// 构建成功回调：把跟随该分支的提测单条目换成这次构建，失败只记日志。
 	buildService := service.NewBuildService(buildRepository).
 		WithSucceededHook(newBuildTriggerService(postgresPool, buildRepository, logger))
 	// worker 与 API 共用同一套 provider 获取 clone 凭证；worker 不接收 webhook，因此不需要 PushEventHandler。
-	codeSourceService, err := newCodeSourceService(cfg, codeSourceRepository, nil)
+	codeSourceService, err := newCodeSourceService(cfg, codeSourceRepository, secrets, nil)
 	if err != nil {
 		postgresPool.Close()
 		cleanupOTel()
 		return nil, err
-	}
-	// worker 与 API 连同一个库：构建变量通过 service + 仓储读取并用 secretbox 解密，日志分片直接写库。
-	buildVariableSecrets, err := secretbox.New(cfg.Security.SecretKey)
-	if err != nil {
-		postgresPool.Close()
-		cleanupOTel()
-		return nil, fmt.Errorf("initialize secretbox: %w", err)
 	}
 	// 按运行环境自动禁用不能处理的构建方式：没有 git 或 Docker 的容器里，worker 只处理 gitlab_ci，不会领到 docker 构建。
 	capabilities := worker.DetectBuildModes(ctx, workerBuildModes(cfg.Worker.BuildModes), nil)
@@ -93,8 +94,8 @@ func NewWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Wo
 		Dependencies: service.NewBuildDependencyService(buildRepository),
 		Logs:         service.NewBuildLogService(postgres.NewBuildLogRepository(postgresPool)),
 		// 包签名：应用有生效中的签名密钥时，签名产物文件列表，见 docs/artifact-signing.md。
-		Signer:    service.NewArtifactSigningService(postgres.NewSigningKeyRepository(postgresPool), buildVariableSecrets),
-		Variables: service.NewBuildVariableService(postgres.NewBuildVariableRepository(postgresPool), buildVariableSecrets),
+		Signer:    service.NewArtifactSigningService(postgres.NewSigningKeyRepository(postgresPool), secrets),
+		Variables: service.NewBuildVariableService(postgres.NewBuildVariableRepository(postgresPool), secrets),
 	}, logger)
 	buildWorker := worker.New(buildService, executor, logger, worker.Options{
 		BuildTimeout:  cfg.Worker.BuildTimeout,

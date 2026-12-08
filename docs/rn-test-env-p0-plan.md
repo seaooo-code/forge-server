@@ -273,7 +273,7 @@ unique (code_source_connection_id, external_repository_id, dockerfile_path)
 
 新增 `internal/infra/secretbox`，使用 AES-256-GCM 加密，主密钥取自 `FORGE_SECRET_KEY`（32 字节，base64 编码）。service 层通过接口调用加解密。以下字段统一加密存储：连接凭证、webhook secret、密钥类构建变量。缺少主密钥时服务拒绝启动。
 
-现有的明文字段（S3 的 `secret_access_key`、GitHub App 的 `private_key`）放在第 8 节迁移。
+S3 的 Secret Access Key、GitHub App 的私钥和 webhook secret 原先是明文，2026-12-08 由迁移 `000014_encrypt_plain_secrets.sql` 改为密文，这三个字段由 postgres 仓储加解密。
 
 ## 4. 核心：发布路由与拉包协议
 
@@ -373,7 +373,7 @@ GET /api/v1/artifacts/applications/{applicationSlug}/environments/{environment}/
 - **构建适配器**（下一步，设计见 [build-adapters.md](build-adapters.md)）：兼容现有打包工具链的构建配方作为数据在界面维护，业务仓库无需新增 Dockerfile。
 
 - **身份源抽象**：登录改为标准的 OIDC/OAuth，飞书作为其中一种身份源适配器。负责人搜索改为可选的"目录服务"适配器，未配置时退化为输入用户 ID。
-- **存量明文密钥迁移**：S3 的 `secret_access_key` 和 GitHub App 的 `private_key` 改用 secretbox 加密。
+- ~~**存量明文密钥迁移**~~：已完成（2026-12-08，迁移 `000014`），见 3.5 节。
 - **代码源体验**：
   - 支持 GitLab OAuth 授权，按个人权限选择仓库。
   - 自动注册 webhook。

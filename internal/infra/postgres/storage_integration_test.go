@@ -12,7 +12,7 @@ func TestIntegrationStorageForcePathStyle(t *testing.T) {
 	pool := newIntegrationPool(t)
 	tenantID, userID := newIntegrationTenant(t, pool)
 	ctx := domain.WithTenant(context.Background(), tenantID)
-	repository := NewStorageRepository(pool)
+	repository := NewStorageRepository(pool, integrationSecrets(t))
 
 	input := domain.StorageConfigurationInput{
 		Name:            "fds",
@@ -44,7 +44,7 @@ func TestIntegrationStorageForcePathStyle(t *testing.T) {
 	}
 
 	moduleID, environment := seedIntegrationModule(t, pool)
-	builds := NewBuildRepository(pool)
+	builds := NewBuildRepository(pool, integrationSecrets(t))
 	// 构建属于种子模块所在的租户，和上面的存储配置不是同一个租户。
 	buildCtx := moduleTenantCtx(t, pool, moduleID)
 	record, err := builds.CreateBuildRecord(buildCtx, domain.BuildRecordInput{ModuleID: moduleID, Environment: environment, TriggerType: domain.BuildTriggerTypeManual})

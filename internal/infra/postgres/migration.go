@@ -20,7 +20,8 @@ create table if not exists schema_migrations (
 );
 `
 
-func RunMigrations(ctx context.Context, pool *pgxpool.Pool, dir string) error {
+// RunMigrations 执行 dir 下尚未记录的迁移。secrets 用于需要加密存量数据的迁移（见 dataMigrations）。
+func RunMigrations(ctx context.Context, pool *pgxpool.Pool, dir string, secrets SecretBox) error {
 	if dir == "" {
 		dir = "migrations"
 	}
@@ -30,14 +31,14 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, dir string) error {
 		return fmt.Errorf("stat migrations dir %s: %w", dir, err)
 	}
 
-	return runMigrations(ctx, pool, migrationsFS)
+	return runMigrations(ctx, pool, migrationsFS, secrets)
 }
 
 // migrationLockKey 是迁移期间持有的 advisory lock 的键。API、worker 和 forge-migrate 每次部署都可能同时启动，
 // 加锁后只有一个进程执行迁移，其余进程等它完成后看到迁移已记录而跳过。
 const migrationLockKey int64 = 0x666f72676d696772
 
-func runMigrations(ctx context.Context, pool *pgxpool.Pool, migrationsFS fs.FS) (err error) {
+func runMigrations(ctx context.Context, pool *pgxpool.Pool, migrationsFS fs.FS, secrets SecretBox) (err error) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire migration connection: %w", err)
@@ -66,7 +67,7 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool, migrationsFS fs.FS) 
 	}
 
 	for _, file := range files {
-		if err := runMigration(ctx, conn, migrationsFS, file); err != nil {
+		if err := runMigration(ctx, conn, migrationsFS, file, secrets); err != nil {
 			return err
 		}
 	}
@@ -92,7 +93,7 @@ func migrationFiles(migrationsFS fs.FS) ([]string, error) {
 	return files, nil
 }
 
-func runMigration(ctx context.Context, conn *pgxpool.Conn, migrationsFS fs.FS, file string) error {
+func runMigration(ctx context.Context, conn *pgxpool.Conn, migrationsFS fs.FS, file string, secrets SecretBox) error {
 	sql, err := fs.ReadFile(migrationsFS, file)
 	if err != nil {
 		return fmt.Errorf("read migration %s: %w", file, err)
@@ -114,6 +115,14 @@ func runMigration(ctx context.Context, conn *pgxpool.Conn, migrationsFS fs.FS, f
 
 	if _, err := tx.Exec(ctx, string(sql)); err != nil {
 		return fmt.Errorf("execute migration %s: %w", file, err)
+	}
+	if transform := dataMigrations[file]; transform != nil {
+		if secrets == nil {
+			return fmt.Errorf("data migration %s: secretbox not configured", file)
+		}
+		if err := transform(ctx, tx, secrets); err != nil {
+			return fmt.Errorf("data migration %s: %w", file, err)
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `

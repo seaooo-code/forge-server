@@ -16,14 +16,18 @@ import (
 )
 
 type CodeSourceRepository struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	secrets SecretBox
 }
 
-func NewCodeSourceRepository(pool *pgxpool.Pool) *CodeSourceRepository {
-	return &CodeSourceRepository{pool: pool}
+// NewCodeSourceRepository 的 secrets 用于加解密 GitHub App 的私钥和 webhook secret。
+// 代码源连接的凭证由 service 加解密，仓储只存取密文字段。
+func NewCodeSourceRepository(pool *pgxpool.Pool, secrets SecretBox) *CodeSourceRepository {
+	return &CodeSourceRepository{pool: pool, secrets: secrets}
 }
 
 // GitHub App 等平台应用配置归租户，读写都要求当前 context 里有具体租户。
+// 私钥和 webhook secret 在库里是密文，仓储写入前加密、读出后解密。
 func (r *CodeSourceRepository) GetCodeSourceAppConfig(ctx context.Context, provider domain.CodeSourceProvider) (domain.CodeSourceAppConfig, error) {
 	tenantID, err := domain.TenantIDFromContext(ctx)
 	if err != nil {
@@ -36,17 +40,25 @@ func (r *CodeSourceRepository) GetCodeSourceAppConfig(ctx context.Context, provi
 			app_slug,
 			name,
 			html_url,
-			private_key,
-			webhook_secret
+			private_key_encrypted,
+			webhook_secret_encrypted
 		from code_source_app_configs
 		where provider = $1 and tenant_id = $2
-	`, provider, tenantID))
+	`, provider, tenantID), r.secrets)
 }
 
 func (r *CodeSourceRepository) UpsertCodeSourceAppConfig(ctx context.Context, config domain.CodeSourceAppConfig) (domain.CodeSourceAppConfig, error) {
 	tenantID, err := domain.TenantIDFromContext(ctx)
 	if err != nil {
 		return domain.CodeSourceAppConfig{}, err
+	}
+	privateKey, err := encryptSecret(r.secrets, config.PrivateKey)
+	if err != nil {
+		return domain.CodeSourceAppConfig{}, fmt.Errorf("encrypt code source app private key: %w", err)
+	}
+	webhookSecret, err := encryptSecret(r.secrets, config.WebhookSecret)
+	if err != nil {
+		return domain.CodeSourceAppConfig{}, fmt.Errorf("encrypt code source app webhook secret: %w", err)
 	}
 	saved, err := scanCodeSourceAppConfig(r.pool.QueryRow(ctx, `
 		insert into code_source_app_configs (
@@ -56,8 +68,8 @@ func (r *CodeSourceRepository) UpsertCodeSourceAppConfig(ctx context.Context, co
 			app_slug,
 			name,
 			html_url,
-			private_key,
-			webhook_secret
+			private_key_encrypted,
+			webhook_secret_encrypted
 		) values (
 			$8, $1, $2, $3, $4, $5, $6, $7
 		)
@@ -66,8 +78,8 @@ func (r *CodeSourceRepository) UpsertCodeSourceAppConfig(ctx context.Context, co
 			app_slug = excluded.app_slug,
 			name = excluded.name,
 			html_url = excluded.html_url,
-			private_key = excluded.private_key,
-			webhook_secret = excluded.webhook_secret,
+			private_key_encrypted = excluded.private_key_encrypted,
+			webhook_secret_encrypted = excluded.webhook_secret_encrypted,
 			updated_at = now()
 		returning
 			provider,
@@ -75,18 +87,18 @@ func (r *CodeSourceRepository) UpsertCodeSourceAppConfig(ctx context.Context, co
 			app_slug,
 			name,
 			html_url,
-			private_key,
-			webhook_secret
+			private_key_encrypted,
+			webhook_secret_encrypted
 	`,
 		config.Provider,
 		config.AppID,
 		config.AppSlug,
 		config.Name,
 		config.HTMLURL,
-		config.PrivateKey,
-		config.WebhookSecret,
+		privateKey,
+		webhookSecret,
 		tenantID,
-	))
+	), r.secrets)
 	if err != nil {
 		return domain.CodeSourceAppConfig{}, fmt.Errorf("upsert code source app config: %w", err)
 	}
@@ -500,21 +512,29 @@ func scanCodeSourceConnection(row codeSourceRow) (domain.CodeSourceConnection, e
 	return conn, nil
 }
 
-func scanCodeSourceAppConfig(row codeSourceRow) (domain.CodeSourceAppConfig, error) {
+func scanCodeSourceAppConfig(row codeSourceRow, secrets SecretBox) (domain.CodeSourceAppConfig, error) {
 	var config domain.CodeSourceAppConfig
+	var privateKey, webhookSecret string
 	if err := row.Scan(
 		&config.Provider,
 		&config.AppID,
 		&config.AppSlug,
 		&config.Name,
 		&config.HTMLURL,
-		&config.PrivateKey,
-		&config.WebhookSecret,
+		&privateKey,
+		&webhookSecret,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.CodeSourceAppConfig{}, domain.ErrCodeSourceAuthNotConfigured
 		}
 		return domain.CodeSourceAppConfig{}, fmt.Errorf("scan code source app config: %w", err)
+	}
+	var err error
+	if config.PrivateKey, err = decryptSecret(secrets, privateKey); err != nil {
+		return domain.CodeSourceAppConfig{}, fmt.Errorf("decrypt code source app private key: %w", err)
+	}
+	if config.WebhookSecret, err = decryptSecret(secrets, webhookSecret); err != nil {
+		return domain.CodeSourceAppConfig{}, fmt.Errorf("decrypt code source app webhook secret: %w", err)
 	}
 	return config, nil
 }

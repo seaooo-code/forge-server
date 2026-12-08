@@ -35,7 +35,7 @@ func newTestPlanFixture(t *testing.T) *testPlanFixture {
 	f := &testPlanFixture{
 		pool:        pool,
 		repository:  NewTestPlanRepository(pool),
-		artifacts:   NewArtifactRepository(pool),
+		artifacts:   NewArtifactRepository(pool, integrationSecrets(t)),
 		userID:      "user-" + suffix,
 		application: "app-" + suffix,
 		slug:        "app-" + suffix,
@@ -47,8 +47,8 @@ func newTestPlanFixture(t *testing.T) *testPlanFixture {
 	for _, statement := range []string{
 		`insert into tenants (id, name, status, sort_order) select 'tnt-' || $2::text, 't', 'active', 1 where $1::text <> ''`,
 		`insert into users (id, tenant_id, name) select $1::text, 'tnt-' || $2::text, 'tester' || $2::text`,
-		`insert into storage_configurations (id, tenant_id, name, adapter, bucket, endpoint, region, owner_user_id, access_key_id, secret_access_key, status, sort_order)
-			values ('storage-' || $2::text, 'tnt-' || $2, 's', 'S3', 'b', 'http://s3.example.com', 'r', $1, 'k', 's', 'healthy', 1)`,
+		`insert into storage_configurations (id, tenant_id, name, adapter, bucket, endpoint, region, owner_user_id, access_key_id, secret_access_key_encrypted, status, sort_order)
+			values ('storage-' || $2::text, 'tnt-' || $2, 's', 'S3', 'b', 'http://s3.example.com', 'r', $1, 'k', '', 'healthy', 1)`,
 		`insert into environments (id, tenant_id, code, name, status, tone, description, storage_configuration_id, sort_order, allow_test_plans)
 			select 'envid-' || $2::text, 'tnt-' || $2, 'env-' || $2::text, 'e', 'healthy', 'blue', '', 'storage-' || $2::text, 1, true where $1::text <> ''`,
 		`insert into applications (id, tenant_id, slug, name, status, platform, owner_user_id, description, sort_order)

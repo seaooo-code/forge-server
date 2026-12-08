@@ -16,7 +16,7 @@ func TestIntegrationListActiveDefaultReleaseBuildsAndRecordDependencies(t *testi
 	pool := newIntegrationPool(t)
 	ctx := integrationCtx()
 	commonID, environment := seedIntegrationModule(t, pool)
-	repository := NewBuildRepository(pool)
+	repository := NewBuildRepository(pool, integrationSecrets(t))
 
 	var userID, applicationID, connectionID, storageID string
 	if err := pool.QueryRow(ctx, `

@@ -153,8 +153,8 @@ func TestIntegrationTenantScopedQueries(t *testing.T) {
 		}
 		storageID := "storage-" + tenantID
 		if _, err := pool.Exec(ctx, `
-			insert into storage_configurations (id, tenant_id, name, adapter, bucket, endpoint, region, owner_user_id, access_key_id, secret_access_key, status, sort_order)
-			values ($1, $2, 's', 'S3', 'b', 'http://s3.example.com', 'r', $3, 'k', 's', 'healthy', 1)
+			insert into storage_configurations (id, tenant_id, name, adapter, bucket, endpoint, region, owner_user_id, access_key_id, secret_access_key_encrypted, status, sort_order)
+			values ($1, $2, 's', 'S3', 'b', 'http://s3.example.com', 'r', $3, 'k', '', 'healthy', 1)
 		`, storageID, tenantID, userID); err != nil {
 			t.Fatalf("seed storage: %v", err)
 		}

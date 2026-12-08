@@ -16,11 +16,13 @@ import (
 )
 
 type BuildRepository struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	secrets SecretBox
 }
 
-func NewBuildRepository(pool *pgxpool.Pool) *BuildRepository {
-	return &BuildRepository{pool: pool}
+// NewBuildRepository 的 secrets 用于解密构建记录关联的 S3 Secret Access Key。
+func NewBuildRepository(pool *pgxpool.Pool, secrets SecretBox) *BuildRepository {
+	return &BuildRepository{pool: pool, secrets: secrets}
 }
 
 func (r *BuildRepository) CreateBuildRecord(ctx context.Context, input domain.BuildRecordInput) (domain.BuildRecord, error) {
@@ -165,7 +167,7 @@ func (r *BuildRepository) ListActiveDefaultReleaseBuilds(ctx context.Context, mo
 
 	records := make([]domain.BuildRecord, 0)
 	for rows.Next() {
-		record, err := scanBuildRecord(rows)
+		record, err := scanBuildRecord(rows, r.secrets)
 		if err != nil {
 			return nil, err
 		}
@@ -314,7 +316,7 @@ func (r *BuildRepository) createBuildRecord(ctx context.Context, tx pgx.Tx, id s
 		join code_source_connections csc on csc.id = m.code_source_connection_id
 		join selected_environment e on e.id = br.environment_id
 		join storage_configurations s on s.id = br.storage_configuration_id
-	`), id, input.ModuleID, input.Environment, input.Branch, input.TriggerType, input.TriggerID, input.CommitSHA, input.CreatedByUserID, tenantID))
+	`), id, input.ModuleID, input.Environment, input.Branch, input.TriggerType, input.TriggerID, input.CommitSHA, input.CreatedByUserID, tenantID), r.secrets)
 	if err != nil {
 		if errors.Is(err, domain.ErrBuildRecordNotFound) {
 			return domain.BuildRecord{}, r.createBuildRecordMissingDependency(ctx, input)
@@ -390,7 +392,7 @@ func (r *BuildRepository) ListBuildRecords(ctx context.Context, filters domain.B
 
 	records := make([]domain.BuildRecord, 0)
 	for rows.Next() {
-		record, err := scanBuildRecord(rows)
+		record, err := scanBuildRecord(rows, r.secrets)
 		if err != nil {
 			return nil, domain.BuildRecordSummary{}, err
 		}
@@ -414,7 +416,7 @@ func (r *BuildRepository) GetBuildRecord(ctx context.Context, id string) (domain
 		join environments e on e.id = br.environment_id
 		join storage_configurations s on s.id = br.storage_configuration_id
 		where br.id = $1 and ($2::text = '' or m.tenant_id = $2)
-	`), id, tenantID))
+	`), id, tenantID), r.secrets)
 }
 
 func (r *BuildRepository) buildRecordSummary(ctx context.Context, tenantID string, filters domain.BuildRecordFilters) (domain.BuildRecordSummary, error) {
@@ -482,7 +484,7 @@ func (r *BuildRepository) AcquireNextBuildRecord(ctx context.Context, workerID s
 		join code_source_connections csc on csc.id = m.code_source_connection_id
 		join environments e on e.id = br.environment_id
 		join storage_configurations s on s.id = br.storage_configuration_id
-	`), workerID, intervalString(leaseDuration), modeValues))
+	`), workerID, intervalString(leaseDuration), modeValues), r.secrets)
 	if err != nil {
 		if errors.Is(err, domain.ErrBuildRecordNotFound) {
 			return domain.BuildRecord{}, domain.ErrNoBuildRecord
@@ -532,7 +534,7 @@ func (r *BuildRepository) CompleteBuildRecord(ctx context.Context, id string, wo
 	`), id, completion.ArtifactKey, completion.ArtifactURL, completion.ManifestKey, completion.FileCount, completion.TotalSizeBytes, completion.ErrorMessage, completion.CommitSHA, completion.RuntimeVersion, buildPlatforms(completion.Platforms), workerID,
 		capabilitiesJSON(completion.ProvidedCapabilities), capabilitiesJSON(completion.RequiredCapabilities),
 		completion.Signature.KeyID, completion.Signature.Payload, completion.Signature.Signature,
-		completion.CommitTitle, completion.CommitAuthorName, completion.CommittedAt))
+		completion.CommitTitle, completion.CommitAuthorName, completion.CommittedAt), r.secrets)
 	if errors.Is(err, domain.ErrBuildRecordNotFound) {
 		return domain.BuildRecord{}, domain.ErrBuildLeaseLost
 	}
@@ -562,7 +564,7 @@ func (r *BuildRepository) FailBuildRecord(ctx context.Context, id string, worker
 		join code_source_connections csc on csc.id = m.code_source_connection_id
 		join environments e on e.id = br.environment_id
 		join storage_configurations s on s.id = br.storage_configuration_id
-	`), id, message, workerID))
+	`), id, message, workerID), r.secrets)
 	if errors.Is(err, domain.ErrBuildRecordNotFound) {
 		return domain.BuildRecord{}, domain.ErrBuildLeaseLost
 	}
@@ -696,7 +698,7 @@ func buildRecordSelectSQL(buildRecordSourceSQL string, extraJoinSQL string) stri
 			s.region as storage_region,
 			s.public_base_url as storage_public_base_url,
 			s.access_key_id as storage_access_key_id,
-			s.secret_access_key as storage_secret_access_key,
+			s.secret_access_key_encrypted as storage_secret_access_key_encrypted,
 			s.force_path_style as storage_force_path_style,
 			br.artifact_key,
 			br.artifact_url,
@@ -724,8 +726,9 @@ func buildRecordSelectSQL(buildRecordSourceSQL string, extraJoinSQL string) stri
 		` + extraJoinSQL
 }
 
-func scanBuildRecord(row buildRecordRow) (domain.BuildRecord, error) {
+func scanBuildRecord(row buildRecordRow, secrets SecretBox) (domain.BuildRecord, error) {
 	var record domain.BuildRecord
+	var storageSecretCiphertext string
 	var startedAt sql.NullTime
 	var finishedAt sql.NullTime
 	var committedAt sql.NullTime
@@ -780,7 +783,7 @@ func scanBuildRecord(row buildRecordRow) (domain.BuildRecord, error) {
 		&record.StorageRegion,
 		&record.StoragePublicBaseURL,
 		&record.StorageAccessKeyID,
-		&record.StorageSecretAccessKey,
+		&storageSecretCiphertext,
 		&record.StorageForcePathStyle,
 		&record.ArtifactKey,
 		&record.ArtifactURL,
@@ -809,6 +812,11 @@ func scanBuildRecord(row buildRecordRow) (domain.BuildRecord, error) {
 		}
 		return domain.BuildRecord{}, fmt.Errorf("scan build record: %w", err)
 	}
+	secretAccessKey, err := decryptSecret(secrets, storageSecretCiphertext)
+	if err != nil {
+		return domain.BuildRecord{}, fmt.Errorf("decrypt storage secret access key: %w", err)
+	}
+	record.StorageSecretAccessKey = secretAccessKey
 	record.Repository.DefaultBranch = record.DefaultBranch
 	if err := json.Unmarshal(providedCapabilities, &record.ProvidedCapabilities); err != nil {
 		return domain.BuildRecord{}, fmt.Errorf("decode provided capabilities: %w", err)

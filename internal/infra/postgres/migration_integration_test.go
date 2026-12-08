@@ -53,7 +53,7 @@ func TestIntegrationRunMigrationsConcurrently(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs <- RunMigrations(ctx, pool, "../../../migrations")
+			errs <- RunMigrations(ctx, pool, "../../../migrations", integrationSecrets(t))
 		}()
 	}
 	wg.Wait()
@@ -83,7 +83,7 @@ func TestIntegrationRunMigrationsUpgradesExistingDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read baseline: %v", err)
 	}
-	if err := runMigrations(ctx, pool, mapFS("000001_init_schema.sql", baseline)); err != nil {
+	if err := runMigrations(ctx, pool, mapFS("000001_init_schema.sql", baseline), nil); err != nil {
 		t.Fatalf("apply baseline: %v", err)
 	}
 	var hasColumn bool
@@ -92,14 +92,14 @@ func TestIntegrationRunMigrationsUpgradesExistingDatabase(t *testing.T) {
 		t.Fatalf("baseline must not have modules.ci_job yet: has=%v err=%v", hasColumn, err)
 	}
 
-	if err := RunMigrations(ctx, pool, "../../../migrations"); err != nil {
+	if err := RunMigrations(ctx, pool, "../../../migrations", integrationSecrets(t)); err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}
 	if err := pool.QueryRow(ctx, query).Scan(&hasColumn); err != nil || !hasColumn {
 		t.Fatalf("expected modules.ci_job after upgrade: has=%v err=%v", hasColumn, err)
 	}
 	// 再执行一次是空操作。
-	if err := RunMigrations(ctx, pool, "../../../migrations"); err != nil {
+	if err := RunMigrations(ctx, pool, "../../../migrations", integrationSecrets(t)); err != nil {
 		t.Fatalf("rerun: %v", err)
 	}
 }

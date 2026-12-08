@@ -13,7 +13,7 @@ func TestIntegrationBuildLeaseFencing(t *testing.T) {
 	pool := newIntegrationPool(t)
 	ctx := integrationCtx()
 	moduleID, environment := seedIntegrationModule(t, pool)
-	repository := NewBuildRepository(pool)
+	repository := NewBuildRepository(pool, integrationSecrets(t))
 
 	// 测试库里可能有其他测试遗留的 pending 构建，先清掉，保证领取到的是本测试创建的构建。
 	if _, err := pool.Exec(ctx, `update build_records set status = 'failed', lease_expires_at = null where status in ('pending', 'running')`); err != nil {

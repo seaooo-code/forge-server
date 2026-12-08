@@ -22,7 +22,7 @@ func TestIntegrationGitLabCIBuildLifecycle(t *testing.T) {
 	pool := newIntegrationPool(t)
 	ctx := integrationCtx()
 	moduleID, environment := seedIntegrationModule(t, pool)
-	repository := NewBuildRepository(pool)
+	repository := NewBuildRepository(pool, integrationSecrets(t))
 	resetBuildQueue(t, ctx, repository)
 
 	if _, err := pool.Exec(ctx, `update modules set build_mode = 'gitlab_ci', ci_job = 'forge_build', ci_artifact_path = 'dist' where id = $1`, moduleID); err != nil {

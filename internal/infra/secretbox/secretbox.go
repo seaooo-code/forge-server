@@ -1,4 +1,4 @@
-// Package secretbox 使用 AES-256-GCM 加解密落库的敏感字段（代码源凭证、webhook secret、密钥类构建变量）。
+// Package secretbox 使用 AES-256-GCM 加解密落库的敏感字段（代码源凭证、webhook secret、密钥类构建变量、S3 Secret Access Key 等）。
 package secretbox
 
 import (

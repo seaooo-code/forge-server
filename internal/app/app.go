@@ -57,7 +57,15 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		return nil, err
 	}
 
-	if err := postgres.RunMigrations(ctx, postgresPool, "migrations"); err != nil {
+	// 所有加密字段共用一个 secretbox：迁移要用它加密存量明文，仓储和 service 用它加解密。
+	secrets, err := secretbox.New(cfg.Security.SecretKey)
+	if err != nil {
+		postgresPool.Close()
+		cleanupOTel()
+		return nil, fmt.Errorf("initialize secretbox: %w", err)
+	}
+
+	if err := postgres.RunMigrations(ctx, postgresPool, "migrations", secrets); err != nil {
 		postgresPool.Close()
 		cleanupOTel()
 		return nil, fmt.Errorf("run postgres migrations: %w", err)
@@ -69,22 +77,16 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	applicationService := service.NewApplicationService(applicationRepository)
 	authorizationRepository := postgres.NewAuthorizationRepository(postgresPool)
 	authorizationService := service.NewAuthorizationService(authorizationRepository)
-	codeSourceRepository := postgres.NewCodeSourceRepository(postgresPool)
-	buildRepository := postgres.NewBuildRepository(postgresPool)
+	codeSourceRepository := postgres.NewCodeSourceRepository(postgresPool, secrets)
+	buildRepository := postgres.NewBuildRepository(postgresPool, secrets)
 	buildTriggerService := newBuildTriggerService(postgresPool, buildRepository, logger)
-	codeSourceService, err := newCodeSourceService(cfg, codeSourceRepository, buildTriggerService)
+	codeSourceService, err := newCodeSourceService(cfg, codeSourceRepository, secrets, buildTriggerService)
 	if err != nil {
 		postgresPool.Close()
 		cleanupOTel()
 		return nil, err
 	}
-	buildVariableSecrets, err := secretbox.New(cfg.Security.SecretKey)
-	if err != nil {
-		postgresPool.Close()
-		cleanupOTel()
-		return nil, fmt.Errorf("initialize secretbox: %w", err)
-	}
-	buildVariableService := service.NewBuildVariableService(postgres.NewBuildVariableRepository(postgresPool), buildVariableSecrets)
+	buildVariableService := service.NewBuildVariableService(postgres.NewBuildVariableRepository(postgresPool), secrets)
 	buildLogService := service.NewBuildLogService(postgres.NewBuildLogRepository(postgresPool))
 	moduleRepository := postgres.NewModuleRepository(postgresPool)
 	buildAdapterRepository := postgres.NewBuildAdapterRepository(postgresPool)
@@ -99,7 +101,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	artifactManifestReader := s3infra.NewManifestReader()
 	artifactObjectReader := s3infra.NewObjectReader()
 	buildService := service.NewBuildServiceWithManifestReader(buildRepository, artifactManifestReader).WithSucceededHook(buildTriggerService)
-	artifactRepository := postgres.NewArtifactRepository(postgresPool)
+	artifactRepository := postgres.NewArtifactRepository(postgresPool, secrets)
 	pullStatsService := service.NewArtifactPullStatsService(postgres.NewArtifactPullStatsRepository(postgresPool), logger)
 	artifactService := service.NewArtifactService(artifactRepository, buildRepository, artifactManifestReader, artifactObjectReader).
 		WithPullRecorder(pullStatsService)
@@ -109,13 +111,13 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	releaseService := service.NewReleaseService(releaseRepository)
 	releaseHealthService := service.NewReleaseHealthService(postgres.NewReleaseHealthRepository(postgresPool), releaseRepository, logger)
 	testPlanService := service.NewTestPlanService(postgres.NewTestPlanRepository(postgresPool))
-	storageRepository := postgres.NewStorageRepository(postgresPool)
+	storageRepository := postgres.NewStorageRepository(postgresPool, secrets)
 	storageService := service.NewStorageService(storageRepository, s3infra.NewTester())
 	userRepository := postgres.NewUserRepository(postgresPool)
 	feishuClient := feishuinfra.NewClient(cfg.Feishu, cfg.Telemetry.Enabled)
 	// 租户和它的飞书登录应用存库，App Secret 用 FORGE_SECRET_KEY 加密。没有任何租户时生成首次初始化令牌，
 	// 在控制台的初始化页面填写令牌即可创建第一个租户。
-	tenantService := service.NewTenantService(postgres.NewTenantRepository(postgresPool), buildVariableSecrets)
+	tenantService := service.NewTenantService(postgres.NewTenantRepository(postgresPool), secrets)
 	setupToken, err := tenantService.PrepareSetup(ctx)
 	if err != nil {
 		postgresPool.Close()
@@ -130,7 +132,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	// 通知通道的 Webhook 和签名密钥用 FORGE_SECRET_KEY 加密，投递由 API 进程里的 dispatcher 发送。
 	notificationService := service.NewNotificationService(
 		postgres.NewNotificationRepository(postgresPool),
-		buildVariableSecrets,
+		secrets,
 		feishuinfra.NewBotSender(),
 		cfg.App.ConsoleURL,
 		logger,
@@ -167,7 +169,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		ReleaseService:             releaseService,
 		ReleaseChannelService:      service.NewReleaseChannelService(postgres.NewReleaseChannelRepository(postgresPool)),
 		NotificationService:        notificationService,
-		ArtifactSigningService:     service.NewArtifactSigningService(postgres.NewSigningKeyRepository(postgresPool), buildVariableSecrets),
+		ArtifactSigningService:     service.NewArtifactSigningService(postgres.NewSigningKeyRepository(postgresPool), secrets),
 		ReleaseHealthService:       releaseHealthService,
 		ArtifactPullStatsService:   pullStatsService,
 		StorageService:             storageService,
@@ -189,11 +191,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 }
 
 // newCodeSourceService 装配代码源 provider 注册表与 secretbox，API 与 worker 共用同一套实现。
-func newCodeSourceService(cfg config.Config, store *postgres.CodeSourceRepository, pushHandler service.PushEventHandler) (*service.CodeSourceService, error) {
-	secrets, err := secretbox.New(cfg.Security.SecretKey)
-	if err != nil {
-		return nil, fmt.Errorf("initialize secretbox: %w", err)
-	}
+func newCodeSourceService(cfg config.Config, store *postgres.CodeSourceRepository, secrets service.SecretBox, pushHandler service.PushEventHandler) (*service.CodeSourceService, error) {
 	githubProvider := githubinfra.NewProvider(githubinfra.NewClient(cfg.GitHub, cfg.Telemetry.Enabled), store)
 	return service.NewCodeSourceService(service.CodeSourceServiceDependencies{
 		GitHubApp:   githubProvider,

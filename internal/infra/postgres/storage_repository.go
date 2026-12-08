@@ -16,11 +16,13 @@ import (
 )
 
 type StorageRepository struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	secrets SecretBox
 }
 
-func NewStorageRepository(pool *pgxpool.Pool) *StorageRepository {
-	return &StorageRepository{pool: pool}
+// NewStorageRepository 的 secrets 用于加解密 Secret Access Key，库里只存密文。
+func NewStorageRepository(pool *pgxpool.Pool, secrets SecretBox) *StorageRepository {
+	return &StorageRepository{pool: pool, secrets: secrets}
 }
 
 func (r *StorageRepository) ListStorageConfigurations(ctx context.Context, pagination domain.Pagination) ([]domain.StorageConfiguration, int, error) {
@@ -122,15 +124,19 @@ func (r *StorageRepository) GetStorageCredentials(ctx context.Context, id string
 		return domain.StorageCredentials{}, err
 	}
 	var credentials domain.StorageCredentials
+	var secretCiphertext string
 	if err := r.pool.QueryRow(ctx, `
-		select access_key_id, secret_access_key
+		select access_key_id, secret_access_key_encrypted
 		from storage_configurations
 		where id = $1 and ($2::text = '' or tenant_id = $2)
-	`, id, tenantID).Scan(&credentials.AccessKeyID, &credentials.SecretAccessKey); err != nil {
+	`, id, tenantID).Scan(&credentials.AccessKeyID, &secretCiphertext); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.StorageCredentials{}, domain.ErrStorageConfigurationNotFound
 		}
 		return domain.StorageCredentials{}, fmt.Errorf("get storage credentials: %w", err)
+	}
+	if credentials.SecretAccessKey, err = decryptSecret(r.secrets, secretCiphertext); err != nil {
+		return domain.StorageCredentials{}, fmt.Errorf("decrypt storage secret access key: %w", err)
 	}
 	return credentials, nil
 }
@@ -161,6 +167,10 @@ func (r *StorageRepository) createStorageConfiguration(ctx context.Context, id s
 	if err != nil {
 		return domain.StorageConfiguration{}, err
 	}
+	secretCiphertext, err := encryptSecret(r.secrets, input.SecretAccessKey)
+	if err != nil {
+		return domain.StorageConfiguration{}, fmt.Errorf("encrypt storage secret access key: %w", err)
+	}
 	var configurationID string
 	if err := tx.QueryRow(ctx, `
 		insert into storage_configurations (
@@ -174,7 +184,7 @@ func (r *StorageRepository) createStorageConfiguration(ctx context.Context, id s
 			owner_user_id,
 			public_base_url,
 			access_key_id,
-			secret_access_key,
+			secret_access_key_encrypted,
 			status,
 			force_path_style,
 			sort_order
@@ -206,7 +216,7 @@ func (r *StorageRepository) createStorageConfiguration(ctx context.Context, id s
 		input.OwnerUserID,
 		input.PublicBaseURL,
 		input.AccessKeyID,
-		input.SecretAccessKey,
+		secretCiphertext,
 		input.Status,
 		input.ForcePathStyle,
 	).Scan(&configurationID); err != nil {
@@ -236,6 +246,10 @@ func (r *StorageRepository) UpdateStorageConfiguration(ctx context.Context, id s
 	if err != nil {
 		return domain.StorageConfiguration{}, err
 	}
+	secretCiphertext, err := encryptSecret(r.secrets, input.SecretAccessKey)
+	if err != nil {
+		return domain.StorageConfiguration{}, fmt.Errorf("encrypt storage secret access key: %w", err)
+	}
 	var configurationID string
 	if err := tx.QueryRow(ctx, `
 		update storage_configurations set
@@ -247,7 +261,7 @@ func (r *StorageRepository) UpdateStorageConfiguration(ctx context.Context, id s
 			owner_user_id = $7,
 			public_base_url = $8,
 			access_key_id = $9,
-			secret_access_key = $10,
+			secret_access_key_encrypted = $10,
 			status = $11,
 			force_path_style = $12,
 			updated_at = now()
@@ -263,7 +277,7 @@ func (r *StorageRepository) UpdateStorageConfiguration(ctx context.Context, id s
 		input.OwnerUserID,
 		input.PublicBaseURL,
 		input.AccessKeyID,
-		input.SecretAccessKey,
+		secretCiphertext,
 		input.Status,
 		input.ForcePathStyle,
 		tenantID,
