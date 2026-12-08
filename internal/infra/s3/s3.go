@@ -5,16 +5,42 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 const defaultPresignTTL = 15 * time.Minute
+
+// S3 请求的超时。SDK 默认拨号 30 秒、不限制等待响应头，失败后还会重试 2 次：对象存储网络不通时，
+// 一个请求要挂 90 秒以上，控制台和 manifest 接口一直等到网关超时。这里只限制建连和等待响应头，
+// 不设整体超时：下载产物是流式转发给客户端的，上传大文件也需要时间，整体超时会把正常的大文件请求截断。
+const (
+	dialTimeout           = 5 * time.Second
+	tlsHandshakeTimeout   = 5 * time.Second
+	responseHeaderTimeout = 30 * time.Second
+)
+
+// httpClient 被所有 S3 客户端共用。每次请求都会按存储配置新建 Client，共用一个 HTTP 客户端才能复用连接。
+var httpClient = newHTTPClient(dialTimeout, tlsHandshakeTimeout, responseHeaderTimeout)
+
+func newHTTPClient(dial time.Duration, tlsHandshake time.Duration, responseHeader time.Duration) *awshttp.BuildableClient {
+	return awshttp.NewBuildableClient().
+		WithDialerOptions(func(dialer *net.Dialer) {
+			dialer.Timeout = dial
+		}).
+		WithTransportOptions(func(transport *http.Transport) {
+			transport.TLSHandshakeTimeout = tlsHandshake
+			transport.ResponseHeaderTimeout = responseHeader
+		})
+}
 
 var ErrInvalidKey = errors.New("s3 object key is required")
 
@@ -44,6 +70,10 @@ type Object struct {
 }
 
 func NewClient(opts Options) (*Client, error) {
+	return newClient(opts, httpClient)
+}
+
+func newClient(opts Options, httpClient aws.HTTPClient) (*Client, error) {
 	bucket := strings.TrimSpace(opts.Bucket)
 	if bucket == "" {
 		return nil, errors.New("s3 bucket is required")
@@ -73,6 +103,7 @@ func NewClient(opts Options) (*Client, error) {
 		Region:       region,
 		Credentials:  credentials.NewStaticCredentialsProvider(accessKeyID, secretAccessKey, sessionToken),
 		UsePathStyle: opts.ForcePathStyle,
+		HTTPClient:   httpClient,
 	}
 	if endpoint != "" {
 		options.BaseEndpoint = aws.String(endpoint)

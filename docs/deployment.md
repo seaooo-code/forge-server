@@ -27,7 +27,7 @@ docker run --rm -p 18082:8080 --env-file <环境变量文件> forge-server:local
 | 依赖 | 要求 |
 | --- | --- |
 | PostgreSQL | 15 及以上（用到 `unique nulls not distinct`），通过 `POSTGRES_DSN` 配置 |
-| 出站网络 | 飞书开放平台、`git.n.xiaomi.com`（代码源 API）、FDS S3 兼容域名 |
+| 出站网络 | 飞书开放平台、`git.n.xiaomi.com`（代码源 API）、FDS S3 兼容域名。API 读 manifest、转发产物下载、测试存储连接都要直连存储域名；不通时这些请求建连 5 秒超时，SDK 共尝试 3 次，加上重试间隔约 15 到 20 秒后报错 |
 | 入站网络 | GitLab 能访问 webhook 地址 `https://<域名>/api/v1/webhooks/gitlab/{连接 ID}`（模块详情页可复制）；浏览器经前端域名的 `/api/` 转发访问 |
 
 ## 3. 环境变量
