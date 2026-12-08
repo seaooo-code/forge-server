@@ -14,11 +14,13 @@ import (
 
 type fakeReleaseHealthService struct {
 	lastReport domain.LaunchReport
+	lastScope  domain.TenantScope
 	err        error
 }
 
-func (s *fakeReleaseHealthService) RecordLaunchReport(_ context.Context, report domain.LaunchReport) (int, error) {
+func (s *fakeReleaseHealthService) RecordLaunchReport(ctx context.Context, report domain.LaunchReport) (int, error) {
 	s.lastReport = report
+	s.lastScope, _ = domain.TenantScopeFromContext(ctx)
 	return len(report.Events), s.err
 }
 

@@ -323,18 +323,21 @@ type fakeArtifactService struct {
 	err               error
 	lastDownloadInput domain.ArtifactDownloadInput
 	lastManifestInput domain.ArtifactManifestInput
+	lastScope         domain.TenantScope
 }
 
-func (s *fakeArtifactService) DownloadArtifactFile(_ context.Context, input domain.ArtifactDownloadInput) (domain.ArtifactObject, error) {
+func (s *fakeArtifactService) DownloadArtifactFile(ctx context.Context, input domain.ArtifactDownloadInput) (domain.ArtifactObject, error) {
 	s.lastDownloadInput = input
+	s.lastScope, _ = domain.TenantScopeFromContext(ctx)
 	if s.err != nil {
 		return domain.ArtifactObject{}, s.err
 	}
 	return s.object, nil
 }
 
-func (s *fakeArtifactService) GetApplicationManifest(_ context.Context, input domain.ArtifactManifestInput) (domain.ArtifactApplicationManifest, error) {
+func (s *fakeArtifactService) GetApplicationManifest(ctx context.Context, input domain.ArtifactManifestInput) (domain.ArtifactApplicationManifest, error) {
 	s.lastManifestInput = input
+	s.lastScope, _ = domain.TenantScopeFromContext(ctx)
 	if s.err != nil {
 		return domain.ArtifactApplicationManifest{}, s.err
 	}
