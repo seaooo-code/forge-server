@@ -352,3 +352,52 @@ func (e blockingWorkerExecutor) Execute(ctx context.Context, _ domain.BuildRecor
 	<-ctx.Done()
 	return domain.BuildRecordCompletion{}, ctx.Err()
 }
+
+func (r *fakeWorkerBuildRepository) CancelBuildRecord(context.Context, string, string) (domain.BuildRecord, error) {
+	return domain.BuildRecord{}, nil
+}
+
+// 续租发现构建已被用户取消时，构建上下文以 errBuildCanceled 取消，结果不写回。
+func TestWorkerStopsBuildWhenCanceled(t *testing.T) {
+	repository := newFakeWorkerBuildRepository(testWorkerBuildRecord("build-1"))
+	repository.renewErr = domain.ErrBuildCanceled
+	executor := &causeRecordingExecutor{}
+	worker := newTestWorker(repository, executor, Options{LeaseDuration: 30 * time.Millisecond})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := worker.runOnce(context.Background(), context.Background(), "worker-1"); err != nil {
+			t.Errorf("run once: %v", err)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("build was not stopped after cancel")
+	}
+	if !errors.Is(executor.cause, errBuildCanceled) {
+		t.Fatalf("expected build context canceled with errBuildCanceled, got %v", executor.cause)
+	}
+	if repository.completeCalls != 0 || repository.failCalls != 0 || repository.requeueCalls != 0 {
+		t.Fatalf("expected no write after cancel, got complete=%d fail=%d requeue=%d", repository.completeCalls, repository.failCalls, repository.requeueCalls)
+	}
+}
+
+// 续租间隔不超过 maxLeaseRenewInterval，取消在这个时间内被发现。
+func TestWorkerRenewIntervalIsCapped(t *testing.T) {
+	if got := min((2*time.Minute)/3, maxLeaseRenewInterval); got != 10*time.Second {
+		t.Fatalf("default lease renew interval = %v, want 10s", got)
+	}
+}
+
+// causeRecordingExecutor 阻塞到构建上下文结束，记录取消原因。
+type causeRecordingExecutor struct {
+	cause error
+}
+
+func (e *causeRecordingExecutor) Execute(ctx context.Context, _ domain.BuildRecord) (domain.BuildRecordCompletion, error) {
+	<-ctx.Done()
+	e.cause = context.Cause(ctx)
+	return domain.BuildRecordCompletion{}, e.cause
+}

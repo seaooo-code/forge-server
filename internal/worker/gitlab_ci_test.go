@@ -677,3 +677,46 @@ func TestCIArtifactRootDefaultsToDistAndAllowsRoot(t *testing.T) {
 		t.Fatal("expected missing directory error")
 	}
 }
+
+// 用户取消构建时取消远端 pipeline，构建日志里说明。
+func TestExecuteGitLabCICancelsPipelineWhenBuildCanceled(t *testing.T) {
+	client := ciTestSuccessClient(nil)
+	client.pipelines = []domain.CIPipeline{{ID: 42, SHA: testCommitSHA, Status: "running"}}
+	logs := &fakeBuildLogStore{}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		cancel(errBuildCanceled)
+	}()
+	_, err := newCITestExecutor(t, client, &fakeCIRecorder{}, logs).Execute(ctx, ciTestRecord())
+	if !errors.Is(err, errBuildCanceled) {
+		t.Fatalf("expected canceled error, got %v", err)
+	}
+	if got := client.canceledPipelines(); len(got) != 1 || got[0] != 42 {
+		t.Fatalf("expected pipeline to be canceled, got %v", got)
+	}
+	if content := logs.content(); !strings.Contains(content, "构建已取消") || !strings.Contains(content, "已取消 pipeline #42") {
+		t.Fatalf("expected cancel lines in build log, got %q", content)
+	}
+}
+
+// 依赖构建的产物不在当前存储里时，报错说明原因并提示重新发布 Common 模块，不提公开访问地址。
+func TestExecuteGitLabCIExplainsMissingDependencyArtifacts(t *testing.T) {
+	client := ciTestSuccessClient(nil)
+	missing := dependencyTestBuild("a0000000-0000-0000-0000-000000000009", 5, "1.0", "android")
+	provider := &fakeDependencyProvider{ok: true, plan: service.BuildDependencyPlan{ModuleID: "common", Environment: "qa", Builds: []domain.BuildRecord{missing}}}
+	executor := newCITestExecutor(t, client, &fakeCIRecorder{}, &fakeBuildLogStore{})
+	executor.dependencies = provider
+	executor.dependencyArtifacts = &fakeDependencyArtifacts{}
+	record := ciTestRecord()
+	record.ModuleKind = domain.ModuleKindFeature
+	record.CommonModuleID = "common"
+
+	_, err := executor.Execute(context.Background(), record)
+	if err == nil || !strings.Contains(err.Error(), "依赖构建 #5") || !strings.Contains(err.Error(), "产物已不在存储里") || strings.Contains(err.Error(), "公开访问地址") {
+		t.Fatalf("expected missing dependency explanation, got %v", err)
+	}
+	if client.creates != 0 {
+		t.Fatal("pipeline must not be created when dependency artifacts are missing")
+	}
+}

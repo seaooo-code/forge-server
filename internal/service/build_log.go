@@ -51,8 +51,7 @@ func (s *BuildLogService) ListBuildLogs(ctx context.Context, buildID string, aft
 	if chunks == nil {
 		chunks = []domain.BuildLogChunk{}
 	}
-	terminal := status == domain.BuildStatusSucceeded || status == domain.BuildStatusFailed
-	return domain.BuildLogPage{Chunks: chunks, Finished: terminal && !hasMore}, nil
+	return domain.BuildLogPage{Chunks: chunks, Finished: status.IsFinished() && !hasMore}, nil
 }
 
 func (s *BuildLogService) NextBuildLogSeq(ctx context.Context, buildID string) (int, error) {

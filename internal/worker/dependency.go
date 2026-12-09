@@ -114,7 +114,7 @@ func (e *Executor) injectBuildDependencies(ctx context.Context, contextDir strin
 		}
 		manifest, err := e.dependencyArtifacts.ReadArtifactManifest(ctx, *build)
 		if err != nil {
-			return nil, fmt.Errorf("读取依赖构建 #%d 的产物清单失败：%w", build.Number, err)
+			return nil, fmt.Errorf("依赖构建 #%d：%w", build.Number, dependencyManifestError(err))
 		}
 		for _, file := range manifest.Files {
 			filePath, platform, ok, err := dependencyFilePath(file.Path, build.Platforms)
@@ -251,4 +251,13 @@ func writeDependencyIndex(depsRoot string, index dependencyIndex) error {
 		return fmt.Errorf("写入 %s 失败：%w", domain.BuildDependencyIndexFileName, err)
 	}
 	return nil
+}
+
+// dependencyManifestError 说明读不到依赖构建产物清单的原因。清单不在存储里时，多半是产物被清理，
+// 或环境换了存储配置、依赖构建的产物还在旧存储里，提示重新构建并发布 Common 模块。
+func dependencyManifestError(err error) error {
+	if errors.Is(err, s3infra.ErrObjectNotFound) {
+		return fmt.Errorf("产物已不在存储里（可能已被清理，或环境换了存储配置），请重新构建并发布所属 Common 模块：%w", err)
+	}
+	return fmt.Errorf("读取产物清单失败：%w", err)
 }

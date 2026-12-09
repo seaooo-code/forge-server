@@ -4,8 +4,8 @@ worker 从 PostgreSQL 里的 `build_records` 表领取构建，多个 worker 之
 
 ## 1. 领取与租约
 
-- 领取：`select … where status = 'pending' or (status = 'running' and lease_expires_at < now()) order by queued_at for update skip locked limit 1`。多个 worker 同时领取时不会拿到同一个构建。
-- 租约：领取时把 `worker_id` 写成持有者 ID，把 `lease_expires_at` 设为 `now() + FORGE_WORKER_LEASE_DURATION`（默认 2 分钟）。执行期间每 1/3 租约时长续租一次。
+- 领取：`select … where status = 'pending' or (status = 'running' and lease_expires_at < now()) order by queued_at for update skip locked limit 1`。多个 worker 同时领取时不会拿到同一个构建。同一模块、环境、分支的构建一次只执行一个，排在后面的要等前一个结束，见 [build-control.md](build-control.md) 第 3 节。
+- 租约：领取时把 `worker_id` 写成持有者 ID，把 `lease_expires_at` 设为 `now() + FORGE_WORKER_LEASE_DURATION`（默认 2 分钟）。执行期间每 1/3 租约时长续租一次，最长 10 秒一次。续租同时用来发现构建被用户取消，见 [build-control.md](build-control.md) 第 1 节。
 - 接管：worker 宕机或断网后不再续租，租约到期的构建会被其他 worker 当作待领取构建重新执行，最长等待一个租约时长。
 - 续租时数据库暂时出错只记警告，下一次心跳再试；租约还没过期，构建不受影响。续租发现构建已不归自己所有（已被接管或已结束）时，立即取消正在执行的构建，结果不写回。
 
@@ -41,7 +41,7 @@ worker 启动的 git、docker 子进程运行在独立的进程组里，所以�
 
 | 指标 | 说明 |
 | --- | --- |
-| `forge_build_queue_waiting` | 等待领取的构建数，包括租约已过期、等待接管的构建 |
+| `forge_build_queue_waiting` | 现在就能领取的构建数，包括租约已过期、等待接管的构建；排在同分支前一个构建后面的不计入 |
 | `forge_build_queue_oldest_wait_seconds` | 等待最久的构建已排队的秒数，队列为空时为 0 |
 | `forge_build_running` | 租约有效、正在执行的构建数 |
 | `forge_build_workers_active` | 持有有效租约的 worker 进程数（按 `#` 前的 worker ID 去重），空闲的 worker 不计入 |

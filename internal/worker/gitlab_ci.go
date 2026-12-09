@@ -262,7 +262,7 @@ func (e *Executor) ciDependencyVariable(ctx context.Context, record domain.Build
 		} else {
 			manifestURL, expiresAt, err := e.presignCIDependency(ctx, record, build)
 			if err != nil {
-				return "", false, fmt.Errorf("依赖构建 #%d 所用的存储配置没有公开访问地址，生成预签名下载地址失败：%w", build.Number, err)
+				return "", false, fmt.Errorf("依赖构建 #%d：%w", build.Number, err)
 			}
 			item.ManifestURL = manifestURL
 			item.ExpiresAt = expiresAt.Format(time.RFC3339)
@@ -295,7 +295,7 @@ func (e *Executor) presignCIDependency(ctx context.Context, record domain.BuildR
 
 	manifest, err := e.dependencyArtifacts.ReadArtifactManifest(ctx, build)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("读取产物清单失败：%w", err)
+		return "", time.Time{}, dependencyManifestError(err)
 	}
 	maxBytes := e.cfg.DepsMaxBytes
 	if maxBytes <= 0 {
@@ -343,7 +343,7 @@ func (e *Executor) presignCIDependency(ctx context.Context, record domain.BuildR
 }
 
 // waitCIPipeline 轮询 pipeline 直到结束，期间把目标 job 的日志增量写入构建日志。pipeline 成功且目标 job 成功时返回该 job。
-// 构建被取消时：超时会取消远端 pipeline；租约丢失和 worker 退出不取消，pipeline 留给下一个持有者续接。
+// 构建上下文结束时：超时和用户取消会取消远端 pipeline；租约丢失和 worker 退出不取消，pipeline 留给下一个持有者续接。
 func (e *Executor) waitCIPipeline(ctx context.Context, client service.CIClient, pipeline domain.CIPipeline, jobName string, logs *buildLogStream) (domain.CIJob, error) {
 	interval := e.cfg.CIPollInterval
 	if interval <= 0 {
@@ -430,13 +430,17 @@ func (e *Executor) streamCIJobTrace(ctx context.Context, client service.CIClient
 	return offset
 }
 
-// ciInterrupted 处理构建上下文结束：只有超时才取消远端 pipeline，其余原因（租约丢失、worker 退出）都留给下一个持有者续接，
+// ciInterrupted 处理构建上下文结束：超时和用户取消会取消远端 pipeline；租约丢失、worker 退出留给下一个持有者续接，
 // 避免新旧持有者互相取消。
 func (e *Executor) ciInterrupted(ctx context.Context, client service.CIClient, pipeline domain.CIPipeline, logs *buildLogStream) error {
 	cause := context.Cause(ctx)
-	if errors.Is(cause, context.DeadlineExceeded) {
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
 		e.cancelCIPipeline(client, pipeline.ID, logs)
 		return fmt.Errorf("构建超时，已取消 pipeline #%d：%w", pipeline.ID, cause)
+	case errors.Is(cause, errBuildCanceled):
+		logs.Linef("构建已取消")
+		e.cancelCIPipeline(client, pipeline.ID, logs)
 	}
 	return cause
 }

@@ -72,6 +72,8 @@ type buildRecordResponse struct {
 	RuntimeVersion           string                    `json:"runtimeVersion"`
 	ProvidedCapabilities     map[string]int64          `json:"providedCapabilities"`
 	RequiredCapabilities     map[string]int64          `json:"requiredCapabilities"`
+	RetryOfBuildID           string                    `json:"retryOfBuildId"`
+	RetryOfBuildNumber       int64                     `json:"retryOfBuildNumber"`
 	StartedAt                string                    `json:"startedAt"`
 	Status                   string                    `json:"status"`
 	StorageConfigurationID   string                    `json:"storageConfigurationId"`
@@ -116,6 +118,7 @@ type artifactTreeNodeResponse struct {
 }
 
 type buildRecordSummaryResponse struct {
+	Canceled  int `json:"canceled"`
 	Failed    int `json:"failed"`
 	Pending   int `json:"pending"`
 	Running   int `json:"running"`
@@ -129,6 +132,8 @@ func registerBuildRoutes(group *echo.Group, service BuildService, authService Au
 	group.GET("/builds", handler.list)
 	group.POST("/builds", handler.create)
 	group.GET("/builds/:id", handler.get)
+	group.POST("/builds/:id/cancel", handler.cancel)
+	group.POST("/builds/:id/retry", handler.retry)
 }
 
 func (h buildHandler) list(c echo.Context) error {
@@ -202,6 +207,56 @@ func (h buildHandler) create(c echo.Context) error {
 	return c.JSON(http.StatusCreated, buildRecordDetailResponse{Build: newBuildRecordResponse(record)})
 }
 
+// cancel 取消排队中或执行中的构建，权限与发起该模块的构建相同。
+func (h buildHandler) cancel(c echo.Context) error {
+	if h.service == nil {
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "build service unavailable"})
+	}
+	source, err := h.authorizeBuildOperation(c)
+	if err != nil {
+		return err
+	}
+	session, _ := consoleSession(c)
+	record, err := h.service.CancelBuildRecord(c.Request().Context(), source.ID, session.User.Name)
+	if err != nil {
+		return buildErrorResponse(c, err)
+	}
+	return c.JSON(http.StatusOK, buildRecordDetailResponse{Build: newBuildRecordResponse(record)})
+}
+
+// retry 为失败或已取消的构建新建一次构建，权限与发起该模块的构建相同。
+func (h buildHandler) retry(c echo.Context) error {
+	if h.service == nil {
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "build service unavailable"})
+	}
+	source, err := h.authorizeBuildOperation(c)
+	if err != nil {
+		return err
+	}
+	session, _ := consoleSession(c)
+	record, err := h.service.RetryBuildRecord(c.Request().Context(), source.ID, session.User.ID)
+	if err != nil {
+		return buildErrorResponse(c, err)
+	}
+	return c.JSON(http.StatusCreated, buildRecordDetailResponse{Build: newBuildRecordResponse(record)})
+}
+
+// authorizeBuildOperation 读取路径里的构建，并按它所属模块校验 build:create 权限。
+// 返回的错误已写出响应，调用方直接返回。
+func (h buildHandler) authorizeBuildOperation(c echo.Context) (domain.BuildRecord, error) {
+	record, err := h.service.GetBuildRecord(c.Request().Context(), c.Param("id"))
+	if err != nil {
+		if writeErr := buildErrorResponse(c, err); writeErr != nil {
+			return domain.BuildRecord{}, writeErr
+		}
+		return domain.BuildRecord{}, errResponseWritten
+	}
+	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildCreate, domain.AuthorizationResource{ModuleID: record.ModuleID}); err != nil {
+		return domain.BuildRecord{}, err
+	}
+	return record, nil
+}
+
 func buildErrorResponse(c echo.Context, err error) error {
 	switch {
 	case errors.Is(err, domain.ErrInvalidBuildInput):
@@ -216,6 +271,10 @@ func buildErrorResponse(c echo.Context, err error) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "build adapter is disabled"})
 	case errors.Is(err, domain.ErrBuildRecordNotFound):
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "build record not found"})
+	case errors.Is(err, domain.ErrBuildNotCancelable):
+		return c.JSON(http.StatusConflict, map[string]string{"error": "build not cancelable"})
+	case errors.Is(err, domain.ErrBuildNotRetryable):
+		return c.JSON(http.StatusConflict, map[string]string{"error": "build not retryable"})
 	case errors.Is(err, domain.ErrForbidden):
 		return c.JSON(http.StatusForbidden, map[string]string{"error": "forbidden"})
 	default:
@@ -278,6 +337,8 @@ func newBuildRecordResponseWithTree(record domain.BuildRecord, includeArtifactTr
 		RuntimeVersion:           record.RuntimeVersion,
 		ProvidedCapabilities:     nonNilCapabilities(record.ProvidedCapabilities),
 		RequiredCapabilities:     nonNilCapabilities(record.RequiredCapabilities),
+		RetryOfBuildID:           record.RetryOfBuildID,
+		RetryOfBuildNumber:       record.RetryOfBuildNumber,
 		StartedAt:                formatOptionalTime(record.StartedAt),
 		Status:                   string(record.Status),
 		StorageConfigurationID:   record.StorageConfigurationID,
@@ -338,6 +399,7 @@ func newArtifactTreeNodeResponse(node domain.ArtifactTreeNode) artifactTreeNodeR
 
 func newBuildRecordSummaryResponse(summary domain.BuildRecordSummary) buildRecordSummaryResponse {
 	return buildRecordSummaryResponse{
+		Canceled:  summary.Canceled,
 		Failed:    summary.Failed,
 		Pending:   summary.Pending,
 		Running:   summary.Running,

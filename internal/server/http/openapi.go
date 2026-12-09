@@ -510,6 +510,33 @@ func baseOpenAPIDocument() *openapi3.T {
 					return op
 				}(),
 			}),
+			openapi3.WithPath("/api/v1/builds/{id}/cancel", &openapi3.PathItem{
+				Post: func() *openapi3.Operation {
+					op := operation("cancelBuildRecord", "Cancel a pending or running build", []string{"Builds"}, responses(
+						response(http.StatusOK, "Build canceled. A running build is stopped by its worker within about 10 seconds; gitlab_ci builds also cancel the GitLab pipeline.", schemaRef("BuildRecordDetailResponse")),
+						response(http.StatusForbidden, "Current user cannot create builds for this module.", schemaRef("ErrorResponse")),
+						response(http.StatusNotFound, "Build record not found.", schemaRef("ErrorResponse")),
+						response(http.StatusConflict, "error is \"build not cancelable\": the build already finished.", schemaRef("ErrorResponse")),
+						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
+					))
+					op.Parameters = buildRecordIDParameters()
+					return op
+				}(),
+			}),
+			openapi3.WithPath("/api/v1/builds/{id}/retry", &openapi3.PathItem{
+				Post: func() *openapi3.Operation {
+					op := operation("retryBuildRecord", "Retry a failed or canceled build", []string{"Builds"}, responses(
+						response(http.StatusCreated, "New manual build of the same module, environment and branch at the branch's latest commit, with retryOfBuildId set.", schemaRef("BuildRecordDetailResponse")),
+						response(http.StatusBadRequest, "Invalid build request, or the module's build adapter is disabled.", schemaRef("ErrorResponse")),
+						response(http.StatusForbidden, "Current user cannot create builds for this module.", schemaRef("ErrorResponse")),
+						response(http.StatusNotFound, "Build record not found.", schemaRef("ErrorResponse")),
+						response(http.StatusConflict, "error is \"build not retryable\": only failed or canceled builds can be retried.", schemaRef("ErrorResponse")),
+						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
+					))
+					op.Parameters = buildRecordIDParameters()
+					return op
+				}(),
+			}),
 			openapi3.WithPath("/api/v1/builds/{id}/logs", &openapi3.PathItem{
 				Get: func() *openapi3.Operation {
 					op := operation("listBuildLogs", "List build log chunks", []string{"Builds"}, responses(
@@ -1615,7 +1642,7 @@ func dashboardBuildRecordSchema() *openapi3.Schema {
 		WithProperty("module", stringSchema("Module display name.")).
 		WithProperty("operator", stringSchema("Worker or operator label.")).
 		WithProperty("startedAt", stringSchema("Build start display time.")).
-		WithProperty("status", enumStringSchema("Dashboard build status.", "failed", "queued", "running", "success"))
+		WithProperty("status", enumStringSchema("Dashboard build status.", "canceled", "failed", "queued", "running", "success"))
 }
 
 func dashboardReleaseRecordSchema() *openapi3.Schema {
@@ -2009,7 +2036,7 @@ func buildListParameters() openapi3.Parameters {
 		{
 			Value: openapi3.NewQueryParameter("status").
 				WithDescription("Build status filter.").
-				WithSchema(enumStringSchema("Build status filter.", "pending", "running", "succeeded", "failed")),
+				WithSchema(enumStringSchema("Build status filter.", "pending", "running", "succeeded", "failed", "canceled")),
 		},
 		{
 			Value: openapi3.NewQueryParameter("moduleId").
@@ -2482,7 +2509,8 @@ func buildRecordsResponseSchema() *openapi3.Schema {
 }
 
 func buildRecordSummarySchema() *openapi3.Schema {
-	return objectSchema("failed", "pending", "running", "succeeded", "total").
+	return objectSchema("canceled", "failed", "pending", "running", "succeeded", "total").
+		WithProperty("canceled", int32Schema("Canceled build count.")).
 		WithProperty("failed", int32Schema("Failed build count.")).
 		WithProperty("pending", int32Schema("Pending build count.")).
 		WithProperty("running", int32Schema("Running build count.")).
@@ -2521,6 +2549,8 @@ func buildRecordSchema() *openapi3.Schema {
 		"createdAt",
 		"createdBy",
 		"dependencyBuilds",
+		"retryOfBuildId",
+		"retryOfBuildNumber",
 		"updatedAt",
 	).
 		WithProperty("applicationName", stringSchema("Application display name used in artifact object keys.")).
@@ -2539,7 +2569,7 @@ func buildRecordSchema() *openapi3.Schema {
 		WithPropertyRef("dependencyBuilds", arraySchemaRef("BuildDependency")).
 		WithProperty("environment", stringSchema("Environment code.")).
 		WithProperty("environmentName", stringSchema("Environment display name used in artifact object keys.")).
-		WithProperty("errorMessage", stringSchema("Build failure message.")).
+		WithProperty("errorMessage", stringSchema("Build failure message. For canceled builds, who canceled it.")).
 		WithProperty("finishedAt", dateTimeSchema("Build finish time.")).
 		WithProperty("id", stringSchema("Build record UUID.")).
 		WithProperty("number", int64Schema("Build number, increasing within the module.")).
@@ -2564,7 +2594,9 @@ func buildRecordSchema() *openapi3.Schema {
 		WithProperty("providedCapabilities", capabilitiesSchema("Capability levels this build provides (forge.json provides). Empty when not declared.")).
 		WithProperty("requiredCapabilities", capabilitiesSchema("Minimum capability levels this build requires from its Common module (forge.json requires). Empty when not declared.")).
 		WithProperty("startedAt", dateTimeSchema("Build start time.")).
-		WithProperty("status", enumStringSchema("Build status.", "pending", "running", "succeeded", "failed")).
+		WithProperty("status", enumStringSchema("Build status. Builds of the same module, environment and branch run one at a time; later ones stay pending until earlier ones finish.", "pending", "running", "succeeded", "failed", "canceled")).
+		WithProperty("retryOfBuildId", stringSchema("Build this one retries. Empty when it is not a retry or the source build was deleted.")).
+		WithProperty("retryOfBuildNumber", int64Schema("Number of the build this one retries. 0 when retryOfBuildId is empty.")).
 		WithProperty("storageConfigurationId", stringSchema("Storage configuration id bound to the environment at queue time.")).
 		WithProperty("storageConfigurationName", stringSchema("Storage configuration display name.")).
 		WithProperty("triggerId", stringSchema("Trigger source id, such as the webhook delivery id. Empty for manual builds.")).

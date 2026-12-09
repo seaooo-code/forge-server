@@ -332,18 +332,19 @@ func TestBuildServiceGetBuildRecordKeepsEmptyTreeWhenManifestReadFails(t *testin
 }
 
 type fakeBuildRecordRepository struct {
-	lastAcquireModes []domain.BuildMode
-	lastCIPipeline   string
-	createCalls      int
-	getCalls         int
-	listCalls        int
-	lastCreateInput  domain.BuildRecordInput
-	lastCompletion   domain.BuildRecordCompletion
-	lastGetID        string
-	lastListFilters  domain.BuildRecordFilters
-	record           domain.BuildRecord
-	records          []domain.BuildRecord
-	summary          domain.BuildRecordSummary
+	lastCancelMessage string
+	lastAcquireModes  []domain.BuildMode
+	lastCIPipeline    string
+	createCalls       int
+	getCalls          int
+	listCalls         int
+	lastCreateInput   domain.BuildRecordInput
+	lastCompletion    domain.BuildRecordCompletion
+	lastGetID         string
+	lastListFilters   domain.BuildRecordFilters
+	record            domain.BuildRecord
+	records           []domain.BuildRecord
+	summary           domain.BuildRecordSummary
 }
 
 func (r *fakeBuildRecordRepository) CreateBuildRecord(_ context.Context, input domain.BuildRecordInput) (domain.BuildRecord, error) {
@@ -454,6 +455,59 @@ func TestBuildServiceCompleteBuildRecordNormalizesBuildContract(t *testing.T) {
 	} {
 		if _, err := service.CompleteBuildRecord(context.Background(), "build-1", "worker-1", invalid); !errors.Is(err, domain.ErrInvalidBuildInput) {
 			t.Fatalf("expected invalid build input for %+v, got %v", invalid, err)
+		}
+	}
+}
+
+func (r *fakeBuildRecordRepository) CancelBuildRecord(_ context.Context, id string, message string) (domain.BuildRecord, error) {
+	r.lastCancelMessage = message
+	record := r.record
+	record.ID = id
+	record.Status = domain.BuildStatusCanceled
+	record.ErrorMessage = message
+	return record, nil
+}
+
+func TestCancelBuildRecordRecordsActor(t *testing.T) {
+	repository := fakeBuildRecordRepository{}
+	service := NewBuildService(&repository)
+
+	record, err := service.CancelBuildRecord(context.Background(), " build-1 ", "张三")
+	if err != nil || record.Status != domain.BuildStatusCanceled || repository.lastCancelMessage != "已由 张三 取消" {
+		t.Fatalf("cancel: record=%+v message=%q err=%v", record, repository.lastCancelMessage, err)
+	}
+	if _, err := service.CancelBuildRecord(context.Background(), " ", "张三"); !errors.Is(err, domain.ErrBuildRecordNotFound) {
+		t.Fatalf("expected not found for blank id, got %v", err)
+	}
+}
+
+// 重试只接受失败或已取消的构建：同模块、同环境、同分支，不固定提交，记录来源，创建人为操作人。
+func TestRetryBuildRecord(t *testing.T) {
+	for _, status := range []domain.BuildStatus{domain.BuildStatusFailed, domain.BuildStatusCanceled} {
+		repository := fakeBuildRecordRepository{record: domain.BuildRecord{
+			ID: "build-8", ModuleID: "feature-module-1", Environment: "staging", Branch: "main",
+			CommitSHA: "abc123", Status: status, TriggerType: domain.BuildTriggerTypeWebhook, TriggerID: "push-1",
+		}}
+		service := NewBuildService(&repository)
+		if _, err := service.RetryBuildRecord(context.Background(), "build-8", "user-2"); err != nil {
+			t.Fatalf("retry %s: %v", status, err)
+		}
+		want := domain.BuildRecordInput{
+			ModuleID: "feature-module-1", Environment: "staging", Branch: "main",
+			TriggerType: domain.BuildTriggerTypeManual, CreatedByUserID: "user-2", RetryOfBuildID: "build-8",
+		}
+		if repository.lastCreateInput != want {
+			t.Fatalf("retry %s created %+v, want %+v", status, repository.lastCreateInput, want)
+		}
+	}
+
+	for _, status := range []domain.BuildStatus{domain.BuildStatusPending, domain.BuildStatusRunning, domain.BuildStatusSucceeded} {
+		repository := fakeBuildRecordRepository{record: domain.BuildRecord{ID: "build-8", ModuleID: "feature-module-1", Environment: "staging", Status: status}}
+		if _, err := NewBuildService(&repository).RetryBuildRecord(context.Background(), "build-8", "user-2"); !errors.Is(err, domain.ErrBuildNotRetryable) {
+			t.Fatalf("retry %s: expected not retryable, got %v", status, err)
+		}
+		if repository.createCalls != 0 {
+			t.Fatalf("retry %s must not create a build", status)
 		}
 	}
 }

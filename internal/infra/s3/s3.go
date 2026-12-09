@@ -15,6 +15,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
 )
 
 const defaultPresignTTL = 15 * time.Minute
@@ -43,6 +44,9 @@ func newHTTPClient(dial time.Duration, tlsHandshake time.Duration, responseHeade
 }
 
 var ErrInvalidKey = errors.New("s3 object key is required")
+
+// ErrObjectNotFound 表示对象不在 bucket 里（HTTP 404）。GetObject 返回的错误会包含它，调用方用 errors.Is 判断。
+var ErrObjectNotFound = errors.New("s3 object not found")
 
 type Options struct {
 	Region          string
@@ -169,6 +173,9 @@ func (c *Client) GetObject(ctx context.Context, key string) (Object, error) {
 		Key:    aws.String(key),
 	})
 	if err != nil {
+		if isNotFound(err) {
+			err = errors.Join(ErrObjectNotFound, err)
+		}
 		return Object{}, fmt.Errorf("get s3 object %s/%s: %w", c.bucket, key, err)
 	}
 
@@ -231,4 +238,20 @@ func (c *Client) PresignPutObject(ctx context.Context, key string, contentType s
 		return "", fmt.Errorf("presign put s3 object %s/%s: %w", c.bucket, key, err)
 	}
 	return request.URL, nil
+}
+
+// isNotFound 判断 S3 返回的是对象不存在：HTTP 404，或错误码 NoSuchKey / NotFound（兼容服务的写法不一）。
+func isNotFound(err error) bool {
+	var respErr *awshttp.ResponseError
+	if errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound {
+		return true
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.ErrorCode() {
+		case "NoSuchKey", "NotFound":
+			return true
+		}
+	}
+	return false
 }

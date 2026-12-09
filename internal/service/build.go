@@ -15,6 +15,7 @@ import (
 
 type BuildRecordRepository interface {
 	AcquireNextBuildRecord(ctx context.Context, workerID string, leaseDuration time.Duration, modes []domain.BuildMode) (domain.BuildRecord, error)
+	CancelBuildRecord(ctx context.Context, id string, message string) (domain.BuildRecord, error)
 	CompleteBuildRecord(ctx context.Context, id string, workerID string, completion domain.BuildRecordCompletion) (domain.BuildRecord, error)
 	CreateBuildRecord(ctx context.Context, input domain.BuildRecordInput) (domain.BuildRecord, error)
 	FailBuildRecord(ctx context.Context, id string, workerID string, message string) (domain.BuildRecord, error)
@@ -62,6 +63,47 @@ func (s *BuildService) CreateBuildRecord(ctx context.Context, input domain.Build
 		return domain.BuildRecord{}, err
 	}
 	return s.repository.CreateBuildRecord(ctx, normalized)
+}
+
+// CancelBuildRecord 取消排队中或执行中的构建，actorName 写进取消说明。构建已结束时返回 ErrBuildNotCancelable。
+func (s *BuildService) CancelBuildRecord(ctx context.Context, id string, actorName string) (domain.BuildRecord, error) {
+	normalizedID := strings.TrimSpace(id)
+	if normalizedID == "" {
+		return domain.BuildRecord{}, domain.ErrBuildRecordNotFound
+	}
+	message := "已取消"
+	if name := strings.TrimSpace(actorName); name != "" {
+		message = "已由 " + name + " 取消"
+	}
+	return s.repository.CancelBuildRecord(ctx, normalizedID, message)
+}
+
+// RetryBuildRecord 为失败或已取消的构建新建一次构建：同模块、同环境、同分支，取分支最新提交，记录重试来源。
+// 其他状态返回 ErrBuildNotRetryable。规则见 docs/build-control.md 第 2 节。
+func (s *BuildService) RetryBuildRecord(ctx context.Context, id string, actorUserID string) (domain.BuildRecord, error) {
+	normalizedID := strings.TrimSpace(id)
+	if normalizedID == "" {
+		return domain.BuildRecord{}, domain.ErrBuildRecordNotFound
+	}
+	source, err := s.repository.GetBuildRecord(ctx, normalizedID)
+	if err != nil {
+		return domain.BuildRecord{}, err
+	}
+	if source.Status != domain.BuildStatusFailed && source.Status != domain.BuildStatusCanceled {
+		return domain.BuildRecord{}, domain.ErrBuildNotRetryable
+	}
+	input, err := validateBuildRecordInput(domain.BuildRecordInput{
+		ModuleID:        source.ModuleID,
+		Environment:     source.Environment,
+		Branch:          source.Branch,
+		TriggerType:     domain.BuildTriggerTypeManual,
+		CreatedByUserID: actorUserID,
+	})
+	if err != nil {
+		return domain.BuildRecord{}, err
+	}
+	input.RetryOfBuildID = source.ID
+	return s.repository.CreateBuildRecord(ctx, input)
 }
 
 func (s *BuildService) ListBuildRecords(ctx context.Context, filters domain.BuildRecordFilters) ([]domain.BuildRecord, domain.BuildRecordSummary, error) {
@@ -209,7 +251,7 @@ func (s *BuildService) FailBuildRecord(ctx context.Context, id string, workerID 
 	return s.repository.FailBuildRecord(ctx, normalizedID, strings.TrimSpace(workerID), normalizedMessage)
 }
 
-// RenewBuildLease 延长 workerID 持有的构建租约，构建已不归它所有时返回 ErrBuildLeaseLost。
+// RenewBuildLease 延长 workerID 持有的构建租约，构建已不归它所有时返回 ErrBuildLeaseLost，被用户取消时返回 ErrBuildCanceled。
 func (s *BuildService) RenewBuildLease(ctx context.Context, id string, workerID string, leaseDuration time.Duration) error {
 	if strings.TrimSpace(id) == "" || strings.TrimSpace(workerID) == "" || leaseDuration <= 0 {
 		return domain.ErrInvalidBuildInput

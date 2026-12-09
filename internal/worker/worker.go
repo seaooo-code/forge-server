@@ -19,6 +19,8 @@ const (
 	defaultShutdownGrace = 10 * time.Minute
 	// leaseRenewTimeout 是单次续租请求的超时，续租失败（非 ErrBuildLeaseLost）时等下一次心跳重试。
 	leaseRenewTimeout = 10 * time.Second
+	// maxLeaseRenewInterval 是续租间隔的上限。续租同时用来发现构建被用户取消，间隔决定取消后多久停下来。
+	maxLeaseRenewInterval = 10 * time.Second
 )
 
 var (
@@ -26,6 +28,8 @@ var (
 	errBuildLeaseLost = errors.New("构建租约已失效，已被其他 worker 接管")
 	// errWorkerShutdown 是构建上下文的取消原因：worker 退出宽限期已到，构建会被放回队列。
 	errWorkerShutdown = errors.New("worker 退出，构建被中断")
+	// errBuildCanceled 是构建上下文的取消原因：用户取消了构建，停止执行并取消远端 pipeline，不写回结果。
+	errBuildCanceled = errors.New("构建已取消")
 )
 
 type BuildExecutor interface {
@@ -50,7 +54,7 @@ type Options struct {
 	// Concurrency 是同时执行的构建数，默认 1。
 	Concurrency int
 	ID          string
-	// LeaseDuration 是单次租约时长。执行期间每 LeaseDuration/3 续租一次，worker 异常退出后最多 LeaseDuration 就会被其他 worker 接管。
+	// LeaseDuration 是单次租约时长。执行期间每 LeaseDuration/3 续租一次（最长 10 秒），worker 异常退出后最多 LeaseDuration 就会被其他 worker 接管。
 	LeaseDuration time.Duration
 	PollInterval  time.Duration
 	// ShutdownGrace 是收到退出信号后等待进行中构建完成的时长，超时后中断构建并放回队列。
@@ -211,6 +215,8 @@ func (w *Worker) runOnce(acquireCtx context.Context, buildsCtx context.Context, 
 		w.log(slog.LevelInfo, "build record completed", "build", record.ID, "artifactKey", completion.ArtifactKey)
 	case errors.Is(cause, errBuildLeaseLost):
 		w.log(slog.LevelWarn, "build lease lost, result discarded", "build", record.ID, "error", execErr)
+	case errors.Is(cause, errBuildCanceled):
+		w.log(slog.LevelInfo, "build canceled by user, stopped", "build", record.ID, "error", execErr)
 	case errors.Is(cause, errWorkerShutdown):
 		if err := w.builds.RequeueBuildRecord(writeCtx, record.ID, holder); err != nil {
 			return true, w.ignoreLeaseLost(record.ID, err)
@@ -225,9 +231,10 @@ func (w *Worker) runOnce(acquireCtx context.Context, buildsCtx context.Context, 
 	return true, nil
 }
 
-// keepLease 每 leaseDuration/3 续租一次，直到 ctx 结束。租约被接管时以 errBuildLeaseLost 取消构建。
+// keepLease 每 leaseDuration/3（最长 maxLeaseRenewInterval）续租一次，直到 ctx 结束。
+// 租约被接管时以 errBuildLeaseLost 取消构建，构建被用户取消时以 errBuildCanceled 取消构建。
 func (w *Worker) keepLease(ctx context.Context, buildID string, holder string, cancel context.CancelCauseFunc) {
-	ticker := time.NewTicker(w.leaseDuration / 3)
+	ticker := time.NewTicker(min(w.leaseDuration/3, maxLeaseRenewInterval))
 	defer ticker.Stop()
 	for {
 		select {
@@ -242,6 +249,9 @@ func (w *Worker) keepLease(ctx context.Context, buildID string, holder string, c
 		case err == nil:
 		case errors.Is(err, domain.ErrBuildLeaseLost):
 			cancel(errBuildLeaseLost)
+			return
+		case errors.Is(err, domain.ErrBuildCanceled):
+			cancel(errBuildCanceled)
 			return
 		case ctx.Err() != nil:
 			return

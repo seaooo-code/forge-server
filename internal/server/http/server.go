@@ -85,9 +85,11 @@ type ArtifactAccessTokenService interface {
 }
 
 type BuildService interface {
+	CancelBuildRecord(ctx context.Context, id string, actorName string) (domain.BuildRecord, error)
 	CreateBuildRecord(ctx context.Context, input domain.BuildRecordInput) (domain.BuildRecord, error)
 	GetBuildRecord(ctx context.Context, id string) (domain.BuildRecord, error)
 	ListBuildRecords(ctx context.Context, filters domain.BuildRecordFilters) ([]domain.BuildRecord, domain.BuildRecordSummary, error)
+	RetryBuildRecord(ctx context.Context, id string, actorUserID string) (domain.BuildRecord, error)
 }
 
 type BuildQueueService interface {

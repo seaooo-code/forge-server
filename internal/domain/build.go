@@ -11,6 +11,12 @@ var (
 	ErrNoBuildRecord       = errors.New("no build record available")
 	// ErrBuildLeaseLost 表示构建已不归当前 worker 所有：租约过期后被其他 worker 接管，或记录已结束。
 	ErrBuildLeaseLost = errors.New("build lease lost")
+	// ErrBuildCanceled 表示当前 worker 持有的构建已被用户取消，worker 停止执行、不写回结果。
+	ErrBuildCanceled = errors.New("build canceled")
+	// ErrBuildNotCancelable 表示构建已结束，不能取消。
+	ErrBuildNotCancelable = errors.New("build not cancelable")
+	// ErrBuildNotRetryable 表示只有失败或已取消的构建可以重试。
+	ErrBuildNotRetryable = errors.New("build not retryable")
 )
 
 type BuildStatus string
@@ -21,6 +27,7 @@ const (
 	BuildStatusRunning   BuildStatus = "running"
 	BuildStatusSucceeded BuildStatus = "succeeded"
 	BuildStatusFailed    BuildStatus = "failed"
+	BuildStatusCanceled  BuildStatus = "canceled"
 )
 
 const (
@@ -96,13 +103,16 @@ type BuildRecord struct {
 	// CreatedByUserID 为空表示历史构建或创建人已删除。
 	CreatedByUserID string
 	CreatedBy       *UserSummary
-	ErrorMessage    string
-	WorkerID        string
-	QueuedAt        time.Time
-	StartedAt       *time.Time
-	FinishedAt      *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// RetryOfBuildID 是重试来源构建，不是重试或来源已删除时为空；RetryOfBuildNumber 在来源不存在时为 0。
+	RetryOfBuildID     string
+	RetryOfBuildNumber int64
+	ErrorMessage       string
+	WorkerID           string
+	QueuedAt           time.Time
+	StartedAt          *time.Time
+	FinishedAt         *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // 依赖产物注入的目录约定：{构建上下文}/.forge/deps/common/index.json 与 {runtimeVersion}/{platform}/...。
@@ -136,6 +146,8 @@ type BuildRecordInput struct {
 	TriggerType BuildTriggerType
 	// CreatedByUserID 手动构建为当前登录用户，webhook 构建为代码源连接创建人。
 	CreatedByUserID string
+	// RetryOfBuildID 是重试来源构建，只由重试接口设置。
+	RetryOfBuildID string
 }
 
 type BuildRecordFilters struct {
@@ -148,6 +160,7 @@ type BuildRecordFilters struct {
 }
 
 type BuildRecordSummary struct {
+	Canceled  int
 	Failed    int
 	Pending   int
 	Running   int
@@ -222,9 +235,14 @@ type ArtifactTreeNode struct {
 	Children    []ArtifactTreeNode `json:"children,omitempty"`
 }
 
+// IsFinished 表示构建已结束，不会再变化：成功、失败或已取消。
+func (s BuildStatus) IsFinished() bool {
+	return s == BuildStatusSucceeded || s == BuildStatusFailed || s == BuildStatusCanceled
+}
+
 func IsValidBuildStatus(status BuildStatus) bool {
 	switch status {
-	case BuildStatusPending, BuildStatusRunning, BuildStatusSucceeded, BuildStatusFailed:
+	case BuildStatusPending, BuildStatusRunning, BuildStatusSucceeded, BuildStatusFailed, BuildStatusCanceled:
 		return true
 	default:
 		return false

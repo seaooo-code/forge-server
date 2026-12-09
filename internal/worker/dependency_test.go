@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"forge-server/internal/domain"
+	s3infra "forge-server/internal/infra/s3"
 	"forge-server/internal/service"
 )
 
@@ -65,7 +66,8 @@ func (r *fakeDependencyArtifacts) PresignArtifactObject(_ context.Context, recor
 func (r *fakeDependencyArtifacts) ReadArtifactManifest(_ context.Context, record domain.BuildRecord) (domain.ArtifactManifest, error) {
 	manifest, ok := r.manifests[record.ID]
 	if !ok {
-		return domain.ArtifactManifest{}, errors.New("manifest not found")
+		// 和 s3infra.GetObject 一样，对象不存在时错误里带 ErrObjectNotFound。
+		return domain.ArtifactManifest{}, errors.Join(s3infra.ErrObjectNotFound, errors.New("manifest not found"))
 	}
 	return manifest, nil
 }

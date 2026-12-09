@@ -266,6 +266,8 @@ func TestCreateBuildRecordModuleNotFound(t *testing.T) {
 }
 
 type fakeBuildService struct {
+	lastCancelActor string
+	lastRetryActor  string
 	record          domain.BuildRecord
 	records         []domain.BuildRecord
 	err             error
@@ -359,5 +361,87 @@ func testHTTPBuildRecord() domain.BuildRecord {
 		StartedAt:   &startedAt,
 		CreatedAt:   time.Date(2026, 6, 16, 10, 59, 0, 0, time.UTC),
 		UpdatedAt:   time.Date(2026, 6, 16, 10, 59, 0, 0, time.UTC),
+	}
+}
+
+func (s *fakeBuildService) CancelBuildRecord(_ context.Context, id string, actorName string) (domain.BuildRecord, error) {
+	s.lastCancelActor = actorName
+	if s.record.Status.IsFinished() {
+		return domain.BuildRecord{}, domain.ErrBuildNotCancelable
+	}
+	record := s.record
+	record.Status = domain.BuildStatusCanceled
+	return record, nil
+}
+
+func (s *fakeBuildService) RetryBuildRecord(_ context.Context, id string, actorUserID string) (domain.BuildRecord, error) {
+	s.lastRetryActor = actorUserID
+	if s.record.Status != domain.BuildStatusFailed && s.record.Status != domain.BuildStatusCanceled {
+		return domain.BuildRecord{}, domain.ErrBuildNotRetryable
+	}
+	record := s.record
+	record.ID = "build-retry"
+	record.Status = domain.BuildStatusPending
+	record.RetryOfBuildID = id
+	record.RetryOfBuildNumber = s.record.Number
+	return record, nil
+}
+
+func TestCancelAndRetryBuildRecord(t *testing.T) {
+	post := func(e http.Handler, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		addTestConsoleSession(req)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		return rec
+	}
+
+	running := testHTTPBuildRecord()
+	running.Status = domain.BuildStatusRunning
+	service := &fakeBuildService{record: running}
+	e := newAuthorizedTestServer(Dependencies{BuildService: service})
+	if rec := post(e, "/api/v1/builds/build-1/cancel"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"canceled"`) {
+		t.Fatalf("cancel running: %d %s", rec.Code, rec.Body.String())
+	}
+	if service.lastCancelActor != "测试用户" {
+		t.Fatalf("expected cancel to record the session user name, got %q", service.lastCancelActor)
+	}
+	if rec := post(e, "/api/v1/builds/build-1/retry"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "build not retryable") {
+		t.Fatalf("retry running: %d %s", rec.Code, rec.Body.String())
+	}
+
+	failed := testHTTPBuildRecord()
+	failed.Status = domain.BuildStatusFailed
+	service = &fakeBuildService{record: failed}
+	e = newAuthorizedTestServer(Dependencies{BuildService: service})
+	if rec := post(e, "/api/v1/builds/build-1/cancel"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "build not cancelable") {
+		t.Fatalf("cancel failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := post(e, "/api/v1/builds/build-1/retry")
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"retryOfBuildId":"build-1"`) {
+		t.Fatalf("retry failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if service.lastRetryActor != "ou-test-user" {
+		t.Fatalf("expected retry to be created by the session user, got %q", service.lastRetryActor)
+	}
+}
+
+// 没有 build:create 权限时取消和重试都被拒绝，不会调用服务。
+func TestCancelAndRetryBuildRecordRequireBuildCreate(t *testing.T) {
+	running := testHTTPBuildRecord()
+	running.Status = domain.BuildStatusRunning
+	service := &fakeBuildService{record: running}
+	e := newAuthorizedTestServer(Dependencies{BuildService: service, AuthorizationService: fakeAuthorizationService{err: domain.ErrForbidden}})
+	for _, path := range []string{"/api/v1/builds/build-1/cancel", "/api/v1/builds/build-1/retry"} {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		addTestConsoleSession(req)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: expected 403, got %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if service.lastCancelActor != "" || service.lastRetryActor != "" {
+		t.Fatal("service must not be called without permission")
 	}
 }

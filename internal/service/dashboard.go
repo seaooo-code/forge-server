@@ -526,6 +526,8 @@ func dashboardBuildStatus(status domain.BuildStatus) string {
 		return "success"
 	case domain.BuildStatusFailed:
 		return "failed"
+	case domain.BuildStatusCanceled:
+		return "canceled"
 	default:
 		return string(status)
 	}

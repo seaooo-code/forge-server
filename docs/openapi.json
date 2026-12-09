@@ -2065,7 +2065,7 @@
             "type": "string"
           },
           "errorMessage": {
-            "description": "Build failure message.",
+            "description": "Build failure message. For canceled builds, who canceled it.",
             "type": "string"
           },
           "fileCount": {
@@ -2153,6 +2153,15 @@
             "description": "Minimum capability levels this build requires from its Common module (forge.json requires). Empty when not declared.",
             "type": "object"
           },
+          "retryOfBuildId": {
+            "description": "Build this one retries. Empty when it is not a retry or the source build was deleted.",
+            "type": "string"
+          },
+          "retryOfBuildNumber": {
+            "description": "Number of the build this one retries. 0 when retryOfBuildId is empty.",
+            "format": "int64",
+            "type": "integer"
+          },
           "runtimeVersion": {
             "description": "runtimeVersion from forge.json. Empty until the build succeeds.",
             "type": "string"
@@ -2167,12 +2176,13 @@
             "type": "string"
           },
           "status": {
-            "description": "Build status.",
+            "description": "Build status. Builds of the same module, environment and branch run one at a time; later ones stay pending until earlier ones finish.",
             "enum": [
               "pending",
               "running",
               "succeeded",
-              "failed"
+              "failed",
+              "canceled"
             ],
             "type": "string"
           },
@@ -2241,6 +2251,8 @@
           "createdAt",
           "createdBy",
           "dependencyBuilds",
+          "retryOfBuildId",
+          "retryOfBuildNumber",
           "updatedAt"
         ],
         "type": "object"
@@ -2279,6 +2291,11 @@
       },
       "BuildRecordSummary": {
         "properties": {
+          "canceled": {
+            "description": "Canceled build count.",
+            "format": "int32",
+            "type": "integer"
+          },
           "failed": {
             "description": "Failed build count.",
             "format": "int32",
@@ -2306,6 +2323,7 @@
           }
         },
         "required": [
+          "canceled",
           "failed",
           "pending",
           "running",
@@ -2923,6 +2941,7 @@
           "status": {
             "description": "Dashboard build status.",
             "enum": [
+              "canceled",
               "failed",
               "queued",
               "running",
@@ -10639,7 +10658,8 @@
                 "pending",
                 "running",
                 "succeeded",
-                "failed"
+                "failed",
+                "canceled"
               ],
               "type": "string"
             }
@@ -10857,6 +10877,79 @@
         ]
       }
     },
+    "/api/v1/builds/{id}/cancel": {
+      "post": {
+        "operationId": "cancelBuildRecord",
+        "parameters": [
+          {
+            "description": "Build record UUID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Build record UUID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildRecordDetailResponse"
+                }
+              }
+            },
+            "description": "Build canceled. A running build is stopped by its worker within about 10 seconds; gitlab_ci builds also cancel the GitLab pipeline."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Current user cannot create builds for this module."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Build record not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"build not cancelable\": the build already finished."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Cancel a pending or running build",
+        "tags": [
+          "Builds"
+        ]
+      }
+    },
     "/api/v1/builds/{id}/logs": {
       "get": {
         "operationId": "listBuildLogs",
@@ -10925,6 +11018,89 @@
           }
         },
         "summary": "List build log chunks",
+        "tags": [
+          "Builds"
+        ]
+      }
+    },
+    "/api/v1/builds/{id}/retry": {
+      "post": {
+        "operationId": "retryBuildRecord",
+        "parameters": [
+          {
+            "description": "Build record UUID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Build record UUID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildRecordDetailResponse"
+                }
+              }
+            },
+            "description": "New manual build of the same module, environment and branch at the branch's latest commit, with retryOfBuildId set."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid build request, or the module's build adapter is disabled."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Current user cannot create builds for this module."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Build record not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"build not retryable\": only failed or canceled builds can be retried."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Retry a failed or canceled build",
         "tags": [
           "Builds"
         ]

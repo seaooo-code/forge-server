@@ -291,7 +291,8 @@ func (r *BuildRepository) createBuildRecord(ctx context.Context, tx pgx.Tx, id s
 				status,
 				trigger_type,
 				trigger_id,
-				created_by_user_id
+				created_by_user_id,
+				retry_of_build_id
 			)
 			select
 				$1,
@@ -305,7 +306,8 @@ func (r *BuildRepository) createBuildRecord(ctx context.Context, tx pgx.Tx, id s
 				$5,
 				$6,
 				-- 创建人允许为空：用户不存在时写 null，避免外键错误被误报为模块不存在。
-				(select u.id from users u where u.id = nullif($8, ''))
+				(select u.id from users u where u.id = nullif($8, '')),
+				nullif($10, '')::uuid
 			from selected_module m
 			cross join selected_environment e
 			returning *
@@ -316,7 +318,7 @@ func (r *BuildRepository) createBuildRecord(ctx context.Context, tx pgx.Tx, id s
 		join code_source_connections csc on csc.id = m.code_source_connection_id
 		join selected_environment e on e.id = br.environment_id
 		join storage_configurations s on s.id = br.storage_configuration_id
-	`), id, input.ModuleID, input.Environment, input.Branch, input.TriggerType, input.TriggerID, input.CommitSHA, input.CreatedByUserID, tenantID), r.secrets)
+	`), id, input.ModuleID, input.Environment, input.Branch, input.TriggerType, input.TriggerID, input.CommitSHA, input.CreatedByUserID, tenantID, input.RetryOfBuildID), r.secrets)
 	if err != nil {
 		if errors.Is(err, domain.ErrBuildRecordNotFound) {
 			return domain.BuildRecord{}, r.createBuildRecordMissingDependency(ctx, input)
@@ -427,7 +429,8 @@ func (r *BuildRepository) buildRecordSummary(ctx context.Context, tenantID strin
 			count(*) filter (where br.status = 'pending')::int,
 			count(*) filter (where br.status = 'running')::int,
 			count(*) filter (where br.status = 'succeeded')::int,
-			count(*) filter (where br.status = 'failed')::int
+			count(*) filter (where br.status = 'failed')::int,
+			count(*) filter (where br.status = 'canceled')::int
 		from build_records br
 		join modules m on m.id = br.module_id
 		join environments e on e.id = br.environment_id
@@ -443,6 +446,7 @@ func (r *BuildRepository) buildRecordSummary(ctx context.Context, tenantID strin
 		&summary.Running,
 		&summary.Succeeded,
 		&summary.Failed,
+		&summary.Canceled,
 	); err != nil {
 		return domain.BuildRecordSummary{}, fmt.Errorf("query build record summary: %w", err)
 	}
@@ -462,6 +466,7 @@ func (r *BuildRepository) AcquireNextBuildRecord(ctx context.Context, workerID s
 			where (br.status = 'pending'
 			   or (br.status = 'running' and br.lease_expires_at < now()))
 			  and m.build_mode = any($3::text[])
+			  and `+buildRunnableSQL("br")+`
 			order by br.queued_at asc, br.created_at asc
 			for update of br skip locked
 			limit 1
@@ -576,19 +581,72 @@ func (r *BuildRepository) FailBuildRecord(ctx context.Context, id string, worker
 
 // RenewBuildLease 把仍由 workerID 持有的构建租约延长到 now() + leaseDuration。
 // 构建已被其他 worker 接管或已结束时返回 ErrBuildLeaseLost，worker 据此停止执行。
+// 构建被用户取消（status = 'canceled' 且 worker_id 仍是 workerID）时返回 ErrBuildCanceled，worker 据此取消远端 pipeline。
 func (r *BuildRepository) RenewBuildLease(ctx context.Context, id string, workerID string, leaseDuration time.Duration) error {
-	tag, err := r.pool.Exec(ctx, `
-		update build_records
-		set lease_expires_at = now() + $3::interval, updated_at = now()
-		where id = $1 and worker_id = $2 and status = 'running'
-	`, id, workerID, intervalString(leaseDuration))
-	if err != nil {
+	var renewed bool
+	var status string
+	// 同一语句里的子查询读的是更新前的快照：续租成功时 status 是 running，失败时是当前的真实状态。
+	err := r.pool.QueryRow(ctx, `
+		with renewed as (
+			update build_records
+			set lease_expires_at = now() + $3::interval, updated_at = now()
+			where id = $1 and worker_id = $2 and status = 'running'
+			returning id
+		)
+		select
+			exists(select 1 from renewed),
+			coalesce((select status from build_records where id = $1 and worker_id = $2), '')
+	`, id, workerID, intervalString(leaseDuration)).Scan(&renewed, &status)
+	switch {
+	case err != nil:
 		return fmt.Errorf("renew build lease: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
+	case renewed:
+		return nil
+	case domain.BuildStatus(status) == domain.BuildStatusCanceled:
+		return domain.ErrBuildCanceled
+	default:
 		return domain.ErrBuildLeaseLost
 	}
-	return nil
+}
+
+// CancelBuildRecord 把排队中或执行中的构建标为已取消。执行中的构建由持有它的 worker 在下一次续租时发现并停止，
+// 见 docs/build-control.md。构建已结束时返回 ErrBuildNotCancelable。
+func (r *BuildRepository) CancelBuildRecord(ctx context.Context, id string, message string) (domain.BuildRecord, error) {
+	tenantID, err := tenantFilter(ctx)
+	if err != nil {
+		return domain.BuildRecord{}, err
+	}
+	record, err := scanBuildRecord(r.pool.QueryRow(ctx, `
+		with updated as (
+			update build_records br
+			set
+				status = 'canceled',
+				lease_expires_at = null,
+				error_message = $2,
+				finished_at = now(),
+				updated_at = now()
+			from modules owner
+			where br.id = $1
+				and owner.id = br.module_id
+				and ($3::text = '' or owner.tenant_id = $3)
+				and br.status in ('pending', 'running')
+			returning br.*
+		)
+	`+buildRecordSelectSQL("updated", `
+		join modules m on m.id = br.module_id
+		join applications a on a.id = m.application_id
+		join code_source_connections csc on csc.id = m.code_source_connection_id
+		join environments e on e.id = br.environment_id
+		join storage_configurations s on s.id = br.storage_configuration_id
+	`), id, message, tenantID), r.secrets)
+	if !errors.Is(err, domain.ErrBuildRecordNotFound) {
+		return record, err
+	}
+	// 没有更新到：构建不存在（或不在当前租户），或已经结束。
+	if _, getErr := r.GetBuildRecord(ctx, id); getErr != nil {
+		return domain.BuildRecord{}, getErr
+	}
+	return domain.BuildRecord{}, domain.ErrBuildNotCancelable
 }
 
 // RequeueBuildRecord 把仍由 workerID 持有的构建放回队列（worker 退出时中断的构建）。queued_at 不变，所以它仍排在队首。
@@ -607,22 +665,24 @@ func (r *BuildRepository) RequeueBuildRecord(ctx context.Context, id string, wor
 	return nil
 }
 
-// GetBuildQueueStats 统计等待中和执行中的构建。租约过期的 running 构建会被下一个 worker 重新领取，计入等待。
+// GetBuildQueueStats 统计等待中和执行中的构建。租约过期的 running 构建会被下一个 worker 重新领取，计入等待；
+// 排在同模块、同环境、同分支前一个构建后面的构建现在领不到，不计入等待，见 buildRunnableSQL。
 // 并发槽位的 worker_id 形如 {workerID}#{序号}，统计 worker 数时按 # 前的部分去重。
 func (r *BuildRepository) GetBuildQueueStats(ctx context.Context) (domain.BuildQueueStats, error) {
 	var stats domain.BuildQueueStats
 	err := r.pool.QueryRow(ctx, `
 		with queue as (
 			select
-				worker_id,
-				queued_at,
-				status = 'pending' or lease_expires_at < now() as waiting
-			from build_records
-			where status in ('pending', 'running')
+				br.worker_id,
+				br.queued_at,
+				br.status = 'pending' or br.lease_expires_at < now() as waiting,
+				`+buildRunnableSQL("br")+` as runnable
+			from build_records br
+			where br.status in ('pending', 'running')
 		)
 		select
-			count(*) filter (where waiting),
-			coalesce(extract(epoch from now() - min(queued_at) filter (where waiting)), 0)::float8,
+			count(*) filter (where waiting and runnable),
+			coalesce(extract(epoch from now() - min(queued_at) filter (where waiting and runnable)), 0)::float8,
 			count(*) filter (where not waiting),
 			count(distinct split_part(worker_id, '#', 1)) filter (where not waiting)
 		from queue
@@ -715,6 +775,8 @@ func buildRecordSelectSQL(buildRecordSourceSQL string, extraJoinSQL string) stri
 			coalesce(br.created_by_user_id, ''),
 			coalesce(cu.name, ''),
 			coalesce(cu.avatar_url, ''),
+			coalesce(br.retry_of_build_id::text, ''),
+			coalesce((select retry_source.number from build_records retry_source where retry_source.id = br.retry_of_build_id), 0),
 			br.worker_id,
 			br.queued_at,
 			br.started_at,
@@ -800,6 +862,8 @@ func scanBuildRecord(row buildRecordRow, secrets SecretBox) (domain.BuildRecord,
 		&record.CreatedByUserID,
 		&createdByName,
 		&createdByAvatarURL,
+		&record.RetryOfBuildID,
+		&record.RetryOfBuildNumber,
 		&record.WorkerID,
 		&record.QueuedAt,
 		&startedAt,
@@ -879,4 +943,23 @@ func capabilitiesJSON(capabilities domain.Capabilities) []byte {
 	}
 	encoded, _ := json.Marshal(capabilities)
 	return encoded
+}
+
+// buildRunnableSQL 返回「构建现在可以执行」的条件：同一模块、环境、分支下没有租约有效的执行中构建，
+// 也没有排在它前面、还没结束的构建（pending，或租约过期等待接管的 running）。按 (queued_at, created_at, id) 排先后。
+// alias 是 build_records 的别名。规则见 docs/build-control.md 第 3 节。
+func buildRunnableSQL(alias string) string {
+	return `not exists (
+		select 1
+		from build_records sibling
+		where sibling.module_id = ` + alias + `.module_id
+			and sibling.environment_id = ` + alias + `.environment_id
+			and sibling.branch = ` + alias + `.branch
+			and sibling.id <> ` + alias + `.id
+			and sibling.status in ('pending', 'running')
+			and (
+				(sibling.status = 'running' and sibling.lease_expires_at >= now())
+				or (sibling.queued_at, sibling.created_at, sibling.id) < (` + alias + `.queued_at, ` + alias + `.created_at, ` + alias + `.id)
+			)
+	)`
 }

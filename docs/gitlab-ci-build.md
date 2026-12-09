@@ -152,6 +152,7 @@ YRN 725 业务仓库的完整示例见 [`docs/adapters/yrn-725/gitlab-ci/`](adap
 | `FORGE_WORKER_CI_ARTIFACT_MAX_BYTES` | `1073741824` | artifacts 下载和解压后的大小上限 |
 
 - 构建超时（`FORGE_WORKER_BUILD_TIMEOUT`）到期时，worker 会取消远端 pipeline。
+- 用户在控制台取消构建时，worker 在下一次续租（最长 10 秒）发现后取消远端 pipeline，见 [build-control.md](build-control.md)。
 - worker 退出或租约被接管时**不会**取消 pipeline：pipeline ID 已经写回构建记录，下一个领取这个构建的 worker 会续接同一个 pipeline，不会重复触发。所以容器平台的优雅退出时间较短（例如 130 秒）也不影响构建，把 `FORGE_WORKER_SHUTDOWN_GRACE` 设得比它短即可。
 
 ## 8. 常见错误
