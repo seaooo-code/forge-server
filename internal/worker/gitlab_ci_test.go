@@ -695,8 +695,12 @@ func TestExecuteGitLabCICancelsPipelineWhenBuildCanceled(t *testing.T) {
 	if got := client.canceledPipelines(); len(got) != 1 || got[0] != 42 {
 		t.Fatalf("expected pipeline to be canceled, got %v", got)
 	}
-	if content := logs.content(); !strings.Contains(content, "构建已取消") || !strings.Contains(content, "已取消 pipeline #42") {
+	content := logs.content()
+	if !strings.Contains(content, "构建已取消") || !strings.Contains(content, "已取消 pipeline #42") || !strings.Contains(content, "构建已停止") {
 		t.Fatalf("expected cancel lines in build log, got %q", content)
+	}
+	if strings.Contains(content, "构建失败") {
+		t.Fatalf("a canceled build must not be logged as failed, got %q", content)
 	}
 }
 

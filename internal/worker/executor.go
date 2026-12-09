@@ -151,9 +151,13 @@ func (e *Executor) Execute(ctx context.Context, record domain.BuildRecord) (doma
 	})
 
 	completion, err := e.execute(ctx, record, logs)
-	if err != nil {
+	switch {
+	case err != nil && errors.Is(context.Cause(ctx), errBuildCanceled):
+		// 用户取消不是失败：取消原因和 pipeline 处理结果已经写在前面。
+		logs.Linef("构建已停止")
+	case err != nil:
 		logs.Linef("构建失败：%v", err)
-	} else {
+	default:
 		e.resolveCommit(ctx, record, &completion, logs)
 		logs.Linef("构建成功：commit %s，runtimeVersion %s，平台 %s，共 %d 个文件", completion.CommitSHA, completion.RuntimeVersion, strings.Join(completion.Platforms, ","), completion.FileCount)
 	}
