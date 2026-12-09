@@ -83,6 +83,9 @@ func (r *ReleaseRepository) DeactivateRelease(ctx context.Context, input domain.
 	if _, err := tx.Exec(ctx, `update release_routes set status = 'inactive', updated_at = now() where id = $1`, routeID); err != nil {
 		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, fmt.Errorf("deactivate release route: %w", err)
 	}
+	if err := endRollouts(ctx, tx, input.ID); err != nil {
+		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, err
+	}
 	detail := map[string]any{"reason": input.Reason}
 	for key, value := range input.Detail {
 		detail[key] = value

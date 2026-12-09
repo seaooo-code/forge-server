@@ -436,3 +436,49 @@ func TestReleaseServiceNormalizesChannel(t *testing.T) {
 		t.Fatalf("expected no channel filter, got %v", *repository.lastListFilters.Channel)
 	}
 }
+
+func (r *fakeReleaseRepository) AdvanceReleaseRollout(_ context.Context, releaseID string, expectedStep int, actorUserID string) (domain.ReleaseRecord, error) {
+	return domain.ReleaseRecord{ID: releaseID}, nil
+}
+
+func (r *fakeReleaseRepository) PauseReleaseRollout(_ context.Context, releaseID string, _ string) (domain.ReleaseRecord, error) {
+	return domain.ReleaseRecord{ID: releaseID}, nil
+}
+
+func (r *fakeReleaseRepository) ResumeReleaseRollout(_ context.Context, releaseID string, _ string) (domain.ReleaseRecord, error) {
+	return domain.ReleaseRecord{ID: releaseID}, nil
+}
+
+// 放量计划只能用于比例灰度，第一步等于灰度比例，步骤严格递增，取值和间隔在范围内。
+func TestReleaseServiceValidatesRollout(t *testing.T) {
+	gray := func(percentage int, rollout *domain.ReleaseRolloutInput) domain.ReleaseCreateInput {
+		return domain.ReleaseCreateInput{
+			BuildRecordID: "build-1", ReleaseType: domain.ReleaseTypeGray, GrayStrategy: domain.ReleaseGrayStrategyPercentage,
+			GrayPercentage: percentage, CreatedByUserID: "user-1", Rollout: rollout,
+		}
+	}
+	repository := fakeReleaseRepository{}
+	service := NewReleaseService(&repository)
+	if _, _, err := service.CreateRelease(context.Background(), gray(1, &domain.ReleaseRolloutInput{Steps: []int{1, 10, 50}, IntervalMinutes: 30})); err != nil {
+		t.Fatalf("valid rollout rejected: %v", err)
+	}
+	if repository.lastCreateInput.Rollout == nil || repository.lastCreateInput.Rollout.IntervalMinutes != 30 {
+		t.Fatalf("rollout not passed to repository: %+v", repository.lastCreateInput.Rollout)
+	}
+
+	invalid := map[string]domain.ReleaseCreateInput{
+		"first step differs": gray(5, &domain.ReleaseRolloutInput{Steps: []int{1, 10}, IntervalMinutes: 30}),
+		"not increasing":     gray(10, &domain.ReleaseRolloutInput{Steps: []int{10, 10, 50}, IntervalMinutes: 30}),
+		"reaches 100":        gray(10, &domain.ReleaseRolloutInput{Steps: []int{10, 100}, IntervalMinutes: 30}),
+		"single step":        gray(10, &domain.ReleaseRolloutInput{Steps: []int{10}, IntervalMinutes: 30}),
+		"interval too short": gray(1, &domain.ReleaseRolloutInput{Steps: []int{1, 10}, IntervalMinutes: 4}),
+		"interval too long":  gray(1, &domain.ReleaseRolloutInput{Steps: []int{1, 10}, IntervalMinutes: 1441}),
+		"full with rollout":  {BuildRecordID: "build-1", ReleaseType: domain.ReleaseTypeFull, CreatedByUserID: "user-1", Rollout: &domain.ReleaseRolloutInput{Steps: []int{1, 10}, IntervalMinutes: 30}},
+		"too many steps":     gray(1, &domain.ReleaseRolloutInput{Steps: []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, IntervalMinutes: 30}),
+	}
+	for name, input := range invalid {
+		if _, _, err := service.CreateRelease(context.Background(), input); !errors.Is(err, domain.ErrInvalidReleaseRollout) {
+			t.Fatalf("%s: expected invalid rollout, got %v", name, err)
+		}
+	}
+}

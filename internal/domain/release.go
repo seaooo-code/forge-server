@@ -66,7 +66,9 @@ type ReleaseRecord struct {
 	ExpiresAt      *time.Time
 	Status         ReleaseStatus
 	// HealthStatus 是最近一次健康判定的结果，没有判定过（策略未开启）时为空，见 docs/release-health.md。
-	HealthStatus    ReleaseHealthStatus
+	HealthStatus ReleaseHealthStatus
+	// Rollout 是比例灰度的放量计划，没有计划时为空。
+	Rollout         *ReleaseRollout
 	ArtifactKey     string
 	ArtifactURL     string
 	Description     string
@@ -122,6 +124,8 @@ type ReleaseCreateInput struct {
 	CreatedByUserID string
 	// RollbackFromReleaseID 非空表示这次发布是从该全量发布回滚，只记录在操作记录里。
 	RollbackFromReleaseID string
+	// Rollout 是比例灰度附带的放量计划，为空表示手动调整比例，见 docs/release-rollouts.md。
+	Rollout *ReleaseRolloutInput
 }
 
 // ReleaseDeactivateInput 停用一条生效中的发布。停用全量后，该运行时版本下没有命中灰度的客户端拿不到包，会回退到内置包。

@@ -40,11 +40,13 @@ func addReleaseOperationsOpenAPI(doc *openapi3.T) {
 	eventDetail := openapi3.NewObjectSchema().WithAnyAdditionalProperties()
 	eventDetail.Description = "Kind-specific detail. created: releaseType, buildRecordId, runtimeVersion, channel, grayPercentage (gray), rollbackFromReleaseId (rollback). " +
 		"gray_percentage_updated: from, to. promoted_to_full: fromPercentage. replaced: byReleaseId. deactivated: reason, plus auto, failureRate, launchedUsers, failedUsers, maxFailureRate, minDelta, windowMinutes and baselineFailureRate when stopped by health judgment. " +
-		"health_unhealthy: failureRate, launchedUsers, failedUsers, maxFailureRate, minDelta, windowMinutes, baselineFailureRate."
+		"health_unhealthy: failureRate, launchedUsers, failedUsers, maxFailureRate, minDelta, windowMinutes, baselineFailureRate. " +
+		"gray_percentage_updated by a staged rollout also has rollout: true and step. rollout_waiting: reason, step. rollout_completed: steps. rollout_paused: step, or reason manual when someone changed the percentage. rollout_resumed: step."
 	schemas["ReleaseEvent"] = schemaValue(objectSchema("id", "kind", "detail", "actor", "createdAt").
 		WithProperty("id", int64Schema("Event id.")).
 		WithProperty("kind", enumStringSchema("Event kind.", string(domain.ReleaseEventCreated), string(domain.ReleaseEventGrayPercentageUpdated),
-			string(domain.ReleaseEventPromotedToFull), string(domain.ReleaseEventReplaced), string(domain.ReleaseEventDeactivated), string(domain.ReleaseEventHealthUnhealthy))).
+			string(domain.ReleaseEventPromotedToFull), string(domain.ReleaseEventReplaced), string(domain.ReleaseEventDeactivated), string(domain.ReleaseEventHealthUnhealthy),
+			string(domain.ReleaseEventRolloutWaiting), string(domain.ReleaseEventRolloutCompleted), string(domain.ReleaseEventRolloutPaused), string(domain.ReleaseEventRolloutResumed))).
 		WithProperty("detail", eventDetail).
 		WithProperty("actor", nullableSchemaRef("UserRef", "Who did it; null for system actions or deleted users.")).
 		WithProperty("createdAt", stringSchema("RFC3339 time.")))
@@ -102,6 +104,39 @@ func addReleaseOperationsOpenAPI(doc *openapi3.T) {
 		op.Parameters = openapi3.Parameters{releaseID}
 		return op
 	}()})
+	schemas["ReleaseRolloutRequest"] = schemaValue(objectSchema("steps", "intervalMinutes").
+		WithProperty("steps", openapi3.NewArraySchema().WithItems(int32Schema("Percentage of a step.")).WithMinItems(domain.MinReleaseRolloutSteps).WithMaxItems(domain.MaxReleaseRolloutSteps)).
+		WithProperty("intervalMinutes", int32Schema("Minimum minutes to observe each step, 5 to 1440.")))
+	schemas["ReleaseRolloutRequest"].Value.Description = "Staged rollout plan for a percentage gray release: 2 to 10 strictly increasing percentages from 1 to 99, the first equal to grayPercentage. Each step advances only when release health is healthy; the plan stops at the last step and promoting to full is manual."
+	schemas["ReleaseRollout"] = schemaValue(objectSchema("steps", "intervalMinutes", "currentStep", "status", "reason", "nextStepAt", "updatedAt").
+		WithProperty("steps", openapi3.NewArraySchema().WithItems(int32Schema("Percentage of a step."))).
+		WithProperty("intervalMinutes", int32Schema("Minimum minutes to observe each step.")).
+		WithProperty("currentStep", int32Schema("Index in steps of the current percentage, from 0.")).
+		WithProperty("status", enumStringSchema("running: observing the current step until nextStepAt. waiting: due but health is not confirmed, rechecked every minute. paused: paused by a user or by a manual percentage change. completed: at the last step, waiting for a manual promotion to full. ended: the gray release is no longer active.",
+			string(domain.ReleaseRolloutRunning), string(domain.ReleaseRolloutWaiting), string(domain.ReleaseRolloutPaused), string(domain.ReleaseRolloutCompleted), string(domain.ReleaseRolloutEnded))).
+		WithProperty("reason", enumStringSchema("Why the plan is waiting or paused; empty otherwise.", "", domain.ReleaseRolloutReasonPolicyDisabled, domain.ReleaseRolloutReasonNoReports,
+			domain.ReleaseRolloutReasonInsufficientData, domain.ReleaseRolloutReasonUnhealthy, domain.ReleaseRolloutReasonManual)).
+		WithProperty("nextStepAt", dateTimeSchema("When the current step's observation ends.")).
+		WithProperty("updatedAt", dateTimeSchema("Last change of the plan.")))
+	schemas["ReleaseRecordDetailResponse"] = schemaValue(objectSchema("release").WithPropertyRef("release", schemaRef("ReleaseRecord")))
+	rolloutAction := func(id string, summary string, description string) *openapi3.PathItem {
+		op := operation(id, summary, []string{"Releases"}, common(
+			response(http.StatusOK, description, schemaRef("ReleaseRecordDetailResponse")),
+			response(http.StatusBadRequest, "Release id is not a UUID.", schemaRef("ErrorResponse")),
+			response(http.StatusForbidden, "Current user cannot change gray releases of this application (release:create).", schemaRef("ErrorResponse")),
+			response(http.StatusNotFound, "error is \"release rollout not found\": the release has no rollout plan.", schemaRef("ErrorResponse")),
+			response(http.StatusConflict, "error is \"release rollout conflict\": the plan's status does not allow this, or the gray release is no longer active.", schemaRef("ErrorResponse")),
+		))
+		op.Parameters = openapi3.Parameters{releaseID}
+		return &openapi3.PathItem{Post: op}
+	}
+	doc.Paths.Set("/api/v1/releases/{id}/rollout/advance", rolloutAction("advanceReleaseRollout", "Advance staged rollout to the next step now",
+		"Moved to the next step without checking health and restarted the timer. Allowed when running, waiting or paused and not at the last step."))
+	doc.Paths.Set("/api/v1/releases/{id}/rollout/pause", rolloutAction("pauseReleaseRollout", "Pause staged rollout",
+		"Paused; the gray stays at the current percentage. Allowed when running or waiting."))
+	doc.Paths.Set("/api/v1/releases/{id}/rollout/resume", rolloutAction("resumeReleaseRollout", "Resume staged rollout",
+		"Resumed as running; if nextStepAt has passed it is checked within a minute. Allowed when paused."))
+
 	doc.Paths.Set("/api/v1/artifact-pull-stats", &openapi3.PathItem{Get: func() *openapi3.Operation {
 		op := operation("listArtifactPullStats", "List daily client pull statistics", []string{"Artifacts"}, common(
 			response(http.StatusOK, "Daily counts of manifest requests per module outcome, latest day first, at most 5000 rows. Counts are flushed every 30 seconds.", schemaRef("ArtifactPullStatsResponse")),

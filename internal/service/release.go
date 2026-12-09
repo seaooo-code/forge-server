@@ -19,6 +19,9 @@ type ReleaseRepository interface {
 	DeactivateRelease(ctx context.Context, input domain.ReleaseDeactivateInput) (domain.ReleaseRecord, domain.ReleaseRoute, error)
 	PreviousFullRelease(ctx context.Context, releaseID string) (domain.ReleaseRecord, error)
 	ListReleaseEvents(ctx context.Context, releaseID string) ([]domain.ReleaseEvent, error)
+	AdvanceReleaseRollout(ctx context.Context, releaseID string, expectedStep int, actorUserID string) (domain.ReleaseRecord, error)
+	PauseReleaseRollout(ctx context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error)
+	ResumeReleaseRollout(ctx context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error)
 }
 
 type ReleaseService struct {
@@ -85,6 +88,7 @@ func validateReleaseCreateInput(input domain.ReleaseCreateInput) (domain.Release
 		GrayPercentage:  input.GrayPercentage,
 		Description:     strings.TrimSpace(input.Description),
 		CreatedByUserID: strings.TrimSpace(input.CreatedByUserID),
+		Rollout:         input.Rollout,
 	}
 	if normalized.BuildRecordID == "" ||
 		normalized.CreatedByUserID == "" ||
@@ -105,7 +109,51 @@ func validateReleaseCreateInput(input domain.ReleaseCreateInput) (domain.Release
 			return domain.ReleaseCreateInput{}, domain.ErrInvalidReleaseInput
 		}
 	}
+	if normalized.Rollout != nil {
+		// 放量计划只用于比例灰度，第一步就是灰度创建时的比例。
+		if normalized.ReleaseType != domain.ReleaseTypeGray {
+			return domain.ReleaseCreateInput{}, domain.ErrInvalidReleaseRollout
+		}
+		if err := domain.ValidateReleaseRollout(*normalized.Rollout, normalized.GrayPercentage); err != nil {
+			return domain.ReleaseCreateInput{}, err
+		}
+	}
 	return normalized, nil
+}
+
+// AdvanceReleaseRollout 立即把放量计划推进到下一步，不检查健康，见 docs/release-rollouts.md 第 5 节。
+func (s *ReleaseService) AdvanceReleaseRollout(ctx context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error) {
+	releaseID, actorUserID, err := normalizeRolloutAction(releaseID, actorUserID)
+	if err != nil {
+		return domain.ReleaseRecord{}, err
+	}
+	return s.repository.AdvanceReleaseRollout(ctx, releaseID, -1, actorUserID)
+}
+
+// PauseReleaseRollout 暂停放量计划，灰度停在当前比例。
+func (s *ReleaseService) PauseReleaseRollout(ctx context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error) {
+	releaseID, actorUserID, err := normalizeRolloutAction(releaseID, actorUserID)
+	if err != nil {
+		return domain.ReleaseRecord{}, err
+	}
+	return s.repository.PauseReleaseRollout(ctx, releaseID, actorUserID)
+}
+
+// ResumeReleaseRollout 恢复暂停的放量计划。
+func (s *ReleaseService) ResumeReleaseRollout(ctx context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error) {
+	releaseID, actorUserID, err := normalizeRolloutAction(releaseID, actorUserID)
+	if err != nil {
+		return domain.ReleaseRecord{}, err
+	}
+	return s.repository.ResumeReleaseRollout(ctx, releaseID, actorUserID)
+}
+
+func normalizeRolloutAction(releaseID string, actorUserID string) (string, string, error) {
+	releaseID, actorUserID = strings.TrimSpace(releaseID), strings.TrimSpace(actorUserID)
+	if uuid.Validate(releaseID) != nil || actorUserID == "" {
+		return "", "", domain.ErrInvalidReleaseInput
+	}
+	return releaseID, actorUserID, nil
 }
 
 func normalizeReleaseRecordFilters(filters domain.ReleaseRecordFilters) (domain.ReleaseRecordFilters, error) {

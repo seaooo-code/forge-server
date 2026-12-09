@@ -2725,7 +2725,8 @@ func releaseCreateRequestSchema() *openapi3.Schema {
 		WithProperty("releaseType", enumStringSchema("Release type. full updates the default route, gray updates the percentage gray route.", "full", "gray")).
 		WithProperty("grayStrategy", enumStringSchema("Gray strategy. Required for gray releases; only percentage is supported. Targeted gray was replaced by test plans.", "", "percentage")).
 		WithProperty("grayPercentage", int32Schema("Initial percentage for percentage gray releases. Create supports 0 to 99.")).
-		WithProperty("description", stringSchema("Release description."))
+		WithProperty("description", stringSchema("Release description.")).
+		WithPropertyRef("rollout", schemaRef("ReleaseRolloutRequest"))
 }
 
 func releaseGrayPercentageUpdateRequestSchema() *openapi3.Schema {
@@ -2772,11 +2773,13 @@ func releaseRecordSchema() *openapi3.Schema {
 		"runtimeVersion",
 		"status",
 		"healthStatus",
+		"rollout",
 		"artifactKey",
 		"createdByUserId",
 		"createdAt",
 		"updatedAt",
 	).
+		WithProperty("rollout", nullableSchemaRef("ReleaseRollout", "Staged rollout plan of a percentage gray release; null when the release has none. See docs/release-rollouts.md.")).
 		WithProperty("applicationName", stringSchema("Application display name.")).
 		WithProperty("healthStatus", enumStringSchema("Latest health judgment; empty when never judged (policy off). See docs/release-health.md.", "", "no_reports", "insufficient_data", "healthy", "unhealthy")).
 		WithProperty("artifactKey", stringSchema("Released artifact object key root.")).

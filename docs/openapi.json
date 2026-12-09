@@ -4609,6 +4609,9 @@
               "gray"
             ],
             "type": "string"
+          },
+          "rollout": {
+            "$ref": "#/components/schemas/ReleaseRolloutRequest"
           }
         },
         "required": [
@@ -4658,7 +4661,7 @@
           },
           "detail": {
             "additionalProperties": true,
-            "description": "Kind-specific detail. created: releaseType, buildRecordId, runtimeVersion, channel, grayPercentage (gray), rollbackFromReleaseId (rollback). gray_percentage_updated: from, to. promoted_to_full: fromPercentage. replaced: byReleaseId. deactivated: reason, plus auto, failureRate, launchedUsers, failedUsers, maxFailureRate, minDelta, windowMinutes and baselineFailureRate when stopped by health judgment. health_unhealthy: failureRate, launchedUsers, failedUsers, maxFailureRate, minDelta, windowMinutes, baselineFailureRate.",
+            "description": "Kind-specific detail. created: releaseType, buildRecordId, runtimeVersion, channel, grayPercentage (gray), rollbackFromReleaseId (rollback). gray_percentage_updated: from, to. promoted_to_full: fromPercentage. replaced: byReleaseId. deactivated: reason, plus auto, failureRate, launchedUsers, failedUsers, maxFailureRate, minDelta, windowMinutes and baselineFailureRate when stopped by health judgment. health_unhealthy: failureRate, launchedUsers, failedUsers, maxFailureRate, minDelta, windowMinutes, baselineFailureRate. gray_percentage_updated by a staged rollout also has rollout: true and step. rollout_waiting: reason, step. rollout_completed: steps. rollout_paused: step, or reason manual when someone changed the percentage. rollout_resumed: step.",
             "type": "object"
           },
           "id": {
@@ -4674,7 +4677,11 @@
               "promoted_to_full",
               "replaced",
               "deactivated",
-              "health_unhealthy"
+              "health_unhealthy",
+              "rollout_waiting",
+              "rollout_completed",
+              "rollout_paused",
+              "rollout_resumed"
             ],
             "type": "string"
           }
@@ -4998,6 +5005,15 @@
             ],
             "type": "string"
           },
+          "rollout": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseRollout"
+              }
+            ],
+            "description": "Staged rollout plan of a percentage gray release; null when the release has none. See docs/release-rollouts.md.",
+            "nullable": true
+          },
           "runtimeVersion": {
             "description": "runtimeVersion of the release route. A release only replaces releases of the same runtimeVersion.",
             "type": "string"
@@ -5029,10 +5045,22 @@
           "runtimeVersion",
           "status",
           "healthStatus",
+          "rollout",
           "artifactKey",
           "createdByUserId",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ReleaseRecordDetailResponse": {
+        "properties": {
+          "release": {
+            "$ref": "#/components/schemas/ReleaseRecord"
+          }
+        },
+        "required": [
+          "release"
         ],
         "type": "object"
       },
@@ -5079,6 +5107,96 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ReleaseRollout": {
+        "properties": {
+          "currentStep": {
+            "description": "Index in steps of the current percentage, from 0.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "intervalMinutes": {
+            "description": "Minimum minutes to observe each step.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nextStepAt": {
+            "description": "When the current step's observation ends.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the plan is waiting or paused; empty otherwise.",
+            "enum": [
+              "",
+              "policy_disabled",
+              "no_reports",
+              "insufficient_data",
+              "unhealthy",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "running: observing the current step until nextStepAt. waiting: due but health is not confirmed, rechecked every minute. paused: paused by a user or by a manual percentage change. completed: at the last step, waiting for a manual promotion to full. ended: the gray release is no longer active.",
+            "enum": [
+              "running",
+              "waiting",
+              "paused",
+              "completed",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "description": "Percentage of a step.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Last change of the plan.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "steps",
+          "intervalMinutes",
+          "currentStep",
+          "status",
+          "reason",
+          "nextStepAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ReleaseRolloutRequest": {
+        "description": "Staged rollout plan for a percentage gray release: 2 to 10 strictly increasing percentages from 1 to 99, the first equal to grayPercentage. Each step advances only when release health is healthy; the plan stops at the last step and promoting to full is manual.",
+        "properties": {
+          "intervalMinutes": {
+            "description": "Minimum minutes to observe each step, 5 to 1440.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "description": "Percentage of a step.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 10,
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "intervalMinutes"
+        ],
         "type": "object"
       },
       "ReleaseRoute": {
@@ -14708,6 +14826,285 @@
           }
         },
         "summary": "Roll back full release",
+        "tags": [
+          "Releases"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/rollout/advance": {
+      "post": {
+        "operationId": "advanceReleaseRollout",
+        "parameters": [
+          {
+            "description": "Release UUID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release UUID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRecordDetailResponse"
+                }
+              }
+            },
+            "description": "Moved to the next step without checking health and restarted the timer. Allowed when running, waiting or paused and not at the last step."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Release id is not a UUID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Current user cannot change gray releases of this application (release:create)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"release rollout not found\": the release has no rollout plan."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"release rollout conflict\": the plan's status does not allow this, or the gray release is no longer active."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Advance staged rollout to the next step now",
+        "tags": [
+          "Releases"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/rollout/pause": {
+      "post": {
+        "operationId": "pauseReleaseRollout",
+        "parameters": [
+          {
+            "description": "Release UUID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release UUID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRecordDetailResponse"
+                }
+              }
+            },
+            "description": "Paused; the gray stays at the current percentage. Allowed when running or waiting."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Release id is not a UUID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Current user cannot change gray releases of this application (release:create)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"release rollout not found\": the release has no rollout plan."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"release rollout conflict\": the plan's status does not allow this, or the gray release is no longer active."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Pause staged rollout",
+        "tags": [
+          "Releases"
+        ]
+      }
+    },
+    "/api/v1/releases/{id}/rollout/resume": {
+      "post": {
+        "operationId": "resumeReleaseRollout",
+        "parameters": [
+          {
+            "description": "Release UUID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Release UUID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRecordDetailResponse"
+                }
+              }
+            },
+            "description": "Resumed as running; if nextStepAt has passed it is checked within a minute. Allowed when paused."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Release id is not a UUID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Current user cannot change gray releases of this application (release:create)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"release rollout not found\": the release has no rollout plan."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"release rollout conflict\": the plan's status does not allow this, or the gray release is no longer active."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Resume staged rollout",
         "tags": [
           "Releases"
         ]

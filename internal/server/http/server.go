@@ -112,6 +112,9 @@ type ReleaseService interface {
 	DeactivateRelease(ctx context.Context, input domain.ReleaseDeactivateInput) (domain.ReleaseRecord, domain.ReleaseRoute, error)
 	RollbackRelease(ctx context.Context, input domain.ReleaseRollbackInput) (domain.ReleaseRecord, domain.ReleaseRoute, error)
 	ListReleaseEvents(ctx context.Context, releaseID string) ([]domain.ReleaseEvent, error)
+	AdvanceReleaseRollout(ctx context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error)
+	PauseReleaseRollout(ctx context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error)
+	ResumeReleaseRollout(ctx context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error)
 }
 
 type TestPlanService interface {

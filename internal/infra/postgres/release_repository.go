@@ -224,6 +224,19 @@ func (r *ReleaseRepository) CreateRelease(ctx context.Context, input domain.Rele
 	if input.ReleaseType == domain.ReleaseTypeGray {
 		createdDetail["grayPercentage"] = input.GrayPercentage
 	}
+	if input.Rollout != nil {
+		if _, err := tx.Exec(ctx, `
+			insert into release_rollouts (release_id, steps, interval_minutes, current_step, status, next_step_at)
+			values ($1, $2, $3, 0, 'running', now() + make_interval(mins => $3))
+		`, releaseID, input.Rollout.Steps, input.Rollout.IntervalMinutes); err != nil {
+			if isCheckViolation(err) {
+				return domain.ReleaseRecord{}, domain.ReleaseRoute{}, domain.ErrInvalidReleaseRollout
+			}
+			return domain.ReleaseRecord{}, domain.ReleaseRoute{}, fmt.Errorf("insert release rollout: %w", err)
+		}
+		createdDetail["rolloutSteps"] = input.Rollout.Steps
+		createdDetail["rolloutIntervalMinutes"] = input.Rollout.IntervalMinutes
+	}
 	if input.RollbackFromReleaseID != "" {
 		createdDetail["rollbackFromReleaseId"] = input.RollbackFromReleaseID
 	}
@@ -234,6 +247,9 @@ func (r *ReleaseRepository) CreateRelease(ctx context.Context, input domain.Rele
 		if err := insertReleaseEvent(ctx, tx, replacedID, domain.ReleaseEventReplaced, map[string]any{"byReleaseId": releaseID}, input.CreatedByUserID); err != nil {
 			return domain.ReleaseRecord{}, domain.ReleaseRoute{}, err
 		}
+	}
+	if err := endRollouts(ctx, tx, replacedReleaseIDs...); err != nil {
+		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -493,6 +509,11 @@ func (r *ReleaseRepository) UpdateReleaseGrayPercentage(ctx context.Context, inp
 		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, domain.ErrInvalidReleaseInput
 	}
 
+	// 手动调整比例时暂停进行中的放量计划，转全量时计划结束，见 docs/release-rollouts.md 第 5 节。
+	if err := pauseRolloutForManualChange(ctx, tx, input.ID, input.GrayPercentage == 100, input.UpdatedByUserID); err != nil {
+		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, err
+	}
+
 	if input.GrayPercentage == 100 {
 		replacedReleaseIDs, err := r.promotePercentageReleaseToFull(ctx, tx, input.ID, routeID, moduleID, environment, runtimeVersion, channel)
 		if err != nil {
@@ -671,7 +692,16 @@ func releaseRecordSelectSQL() string {
 			rr.created_by_user_id,
 			u.name as created_by,
 			rr.created_at,
-			rr.updated_at
+			rr.updated_at,
+			rollout.release_id is not null,
+			coalesce(rollout.steps, '{}'),
+			coalesce(rollout.interval_minutes, 0),
+			coalesce(rollout.current_step, 0),
+			coalesce(rollout.status, ''),
+			coalesce(rollout.reason, ''),
+			rollout.next_step_at,
+			rollout.created_at,
+			rollout.updated_at
 		from release_records rr
 		join modules m on m.id = rr.module_id
 		join applications a on a.id = m.application_id
@@ -680,6 +710,7 @@ func releaseRecordSelectSQL() string {
 		join release_routes route on route.release_id = rr.id
 		left join release_health health on health.release_id = rr.id
 		left join build_records build on build.id = rr.build_record_id
+		left join release_rollouts rollout on rollout.release_id = rr.id
 	`
 }
 
@@ -718,6 +749,9 @@ func releaseRouteSelectSQL() string {
 func scanReleaseRecord(row releaseRecordRow) (domain.ReleaseRecord, error) {
 	var record domain.ReleaseRecord
 	var expiresAt, committedAt sql.NullTime
+	var hasRollout bool
+	var rollout domain.ReleaseRollout
+	var rolloutNextStepAt, rolloutCreatedAt, rolloutUpdatedAt sql.NullTime
 	if err := row.Scan(
 		&record.ID,
 		&record.ApplicationName,
@@ -748,11 +782,25 @@ func scanReleaseRecord(row releaseRecordRow) (domain.ReleaseRecord, error) {
 		&record.CreatedBy,
 		&record.CreatedAt,
 		&record.UpdatedAt,
+		&hasRollout,
+		&rollout.Steps,
+		&rollout.IntervalMinutes,
+		&rollout.CurrentStep,
+		&rollout.Status,
+		&rollout.Reason,
+		&rolloutNextStepAt,
+		&rolloutCreatedAt,
+		&rolloutUpdatedAt,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ReleaseRecord{}, domain.ErrReleaseNotFound
 		}
 		return domain.ReleaseRecord{}, fmt.Errorf("scan release record: %w", err)
+	}
+	if hasRollout {
+		rollout.ReleaseID = record.ID
+		rollout.NextStepAt, rollout.CreatedAt, rollout.UpdatedAt = rolloutNextStepAt.Time, rolloutCreatedAt.Time, rolloutUpdatedAt.Time
+		record.Rollout = &rollout
 	}
 	if expiresAt.Valid {
 		record.ExpiresAt = &expiresAt.Time

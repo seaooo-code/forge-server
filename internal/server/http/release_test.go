@@ -276,6 +276,7 @@ type fakeReleaseService struct {
 	lastUpdateInput  domain.ReleaseGrayPercentageUpdateInput
 	lastDeactivate   domain.ReleaseDeactivateInput
 	lastRollback     domain.ReleaseRollbackInput
+	lastRolloutActor string
 	events           []domain.ReleaseEvent
 }
 
@@ -471,5 +472,77 @@ func TestListReleaseEvents(t *testing.T) {
 	if len(response.Events) != 2 || response.Events[0].Actor == nil || response.Events[0].Actor.Name != "海鸥" ||
 		response.Events[0].Detail["reason"] != "白屏" || response.Events[1].Actor != nil || response.Events[1].Detail == nil {
 		t.Fatalf("unexpected events: %+v", response.Events)
+	}
+}
+
+func (s *fakeReleaseService) AdvanceReleaseRollout(_ context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error) {
+	return s.rolloutResult(releaseID, actorUserID)
+}
+
+func (s *fakeReleaseService) PauseReleaseRollout(_ context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error) {
+	return s.rolloutResult(releaseID, actorUserID)
+}
+
+func (s *fakeReleaseService) ResumeReleaseRollout(_ context.Context, releaseID string, actorUserID string) (domain.ReleaseRecord, error) {
+	return s.rolloutResult(releaseID, actorUserID)
+}
+
+func (s *fakeReleaseService) rolloutResult(releaseID string, actorUserID string) (domain.ReleaseRecord, error) {
+	s.lastRolloutActor = actorUserID
+	if s.err != nil {
+		return domain.ReleaseRecord{}, s.err
+	}
+	record := s.record
+	record.ID = releaseID
+	return record, nil
+}
+
+// 创建比例灰度时附带的放量计划传给服务；响应带出 rollout；人工操作按 release:create 鉴权，冲突返回 409。
+func TestReleaseRolloutHTTP(t *testing.T) {
+	nextStepAt := time.Date(2026, 12, 9, 10, 30, 0, 0, time.UTC)
+	service := &fakeReleaseService{record: domain.ReleaseRecord{
+		ID: "11111111-1111-4111-8111-111111111111", ReleaseType: domain.ReleaseTypeGray, GrayPercentage: 1,
+		Rollout: &domain.ReleaseRollout{Steps: []int{1, 10, 50}, IntervalMinutes: 30, Status: domain.ReleaseRolloutRunning, NextStepAt: nextStepAt},
+	}}
+	e := newAuthorizedTestServer(Dependencies{ReleaseService: service})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/releases", strings.NewReader(`{"buildRecordId":"build-1","releaseType":"gray","grayStrategy":"percentage","grayPercentage":1,"rollout":{"steps":[1,10,50],"intervalMinutes":30}}`))
+	req.Header.Set("Content-Type", "application/json")
+	addTestConsoleSession(req)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated || service.lastCreateInput.Rollout == nil || len(service.lastCreateInput.Rollout.Steps) != 3 || service.lastCreateInput.Rollout.IntervalMinutes != 30 {
+		t.Fatalf("create with rollout: %d %s input=%+v", rec.Code, rec.Body.String(), service.lastCreateInput.Rollout)
+	}
+	if !strings.Contains(rec.Body.String(), `"rollout":{"steps":[1,10,50],"intervalMinutes":30,"currentStep":0,"status":"running"`) {
+		t.Fatalf("expected rollout in response, got %s", rec.Body.String())
+	}
+
+	for _, action := range []string{"advance", "pause", "resume"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/releases/11111111-1111-4111-8111-111111111111/rollout/"+action, nil)
+		addTestConsoleSession(req)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || service.lastRolloutActor != "ou-test-user" {
+			t.Fatalf("%s: %d %s actor=%q", action, rec.Code, rec.Body.String(), service.lastRolloutActor)
+		}
+	}
+
+	service.err = domain.ErrReleaseRolloutConflict
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/releases/11111111-1111-4111-8111-111111111111/rollout/advance", nil)
+	addTestConsoleSession(req)
+	rec = httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "release rollout conflict") {
+		t.Fatalf("conflict: %d %s", rec.Code, rec.Body.String())
+	}
+
+	forbidden := newAuthorizedTestServer(Dependencies{ReleaseService: &fakeReleaseService{}, AuthorizationService: fakeAuthorizationService{err: domain.ErrForbidden}})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/releases/11111111-1111-4111-8111-111111111111/rollout/pause", nil)
+	addTestConsoleSession(req)
+	rec = httptest.NewRecorder()
+	forbidden.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without permission, got %d", rec.Code)
 	}
 }

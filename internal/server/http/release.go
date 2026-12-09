@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -15,12 +16,29 @@ type releaseHandler struct {
 }
 
 type releaseCreateRequest struct {
-	BuildRecordID  string `json:"buildRecordId"`
-	Channel        string `json:"channel"`
-	ReleaseType    string `json:"releaseType"`
-	GrayStrategy   string `json:"grayStrategy"`
-	GrayPercentage int    `json:"grayPercentage"`
-	Description    string `json:"description"`
+	BuildRecordID  string                 `json:"buildRecordId"`
+	Channel        string                 `json:"channel"`
+	ReleaseType    string                 `json:"releaseType"`
+	GrayStrategy   string                 `json:"grayStrategy"`
+	GrayPercentage int                    `json:"grayPercentage"`
+	Description    string                 `json:"description"`
+	Rollout        *releaseRolloutRequest `json:"rollout"`
+}
+
+// releaseRolloutRequest 是比例灰度附带的放量计划，见 docs/release-rollouts.md。
+type releaseRolloutRequest struct {
+	Steps           []int `json:"steps"`
+	IntervalMinutes int   `json:"intervalMinutes"`
+}
+
+type releaseRolloutResponse struct {
+	Steps           []int  `json:"steps"`
+	IntervalMinutes int    `json:"intervalMinutes"`
+	CurrentStep     int    `json:"currentStep"`
+	Status          string `json:"status"`
+	Reason          string `json:"reason"`
+	NextStepAt      string `json:"nextStepAt"`
+	UpdatedAt       string `json:"updatedAt"`
 }
 
 type releaseGrayPercentageUpdateRequest struct {
@@ -30,6 +48,11 @@ type releaseGrayPercentageUpdateRequest struct {
 type releaseDetailResponse struct {
 	Release releaseRecordResponse `json:"release"`
 	Route   releaseRouteResponse  `json:"route"`
+}
+
+// releaseRecordDetailResponse 是只返回发布记录的响应，放量计划的人工操作使用。
+type releaseRecordDetailResponse struct {
+	Release releaseRecordResponse `json:"release"`
 }
 
 type releasesResponse struct {
@@ -82,7 +105,9 @@ type releaseRecordResponse struct {
 	ExpiresAt       string               `json:"expiresAt"`
 	Status          string               `json:"status"`
 	HealthStatus    string               `json:"healthStatus"`
-	UpdatedAt       string               `json:"updatedAt"`
+	// Rollout 是比例灰度的放量计划，没有计划时为 null。
+	Rollout   *releaseRolloutResponse `json:"rollout"`
+	UpdatedAt string                  `json:"updatedAt"`
 }
 
 type releaseRouteResponse struct {
@@ -117,6 +142,9 @@ func registerReleaseRoutes(group *echo.Group, service ReleaseService, authServic
 	group.POST("/releases/:id/deactivate", handler.deactivate)
 	group.POST("/releases/:id/rollback", handler.rollback)
 	group.GET("/releases/:id/events", handler.events)
+	group.POST("/releases/:id/rollout/advance", handler.rolloutAction(ReleaseService.AdvanceReleaseRollout))
+	group.POST("/releases/:id/rollout/pause", handler.rolloutAction(ReleaseService.PauseReleaseRollout))
+	group.POST("/releases/:id/rollout/resume", handler.rolloutAction(ReleaseService.ResumeReleaseRollout))
 	group.GET("/releases/resolve", handler.resolve)
 }
 
@@ -179,7 +207,7 @@ func (h releaseHandler) create(c echo.Context) error {
 		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 	}
 
-	record, route, err := h.service.CreateRelease(c.Request().Context(), domain.ReleaseCreateInput{
+	input := domain.ReleaseCreateInput{
 		BuildRecordID:   request.BuildRecordID,
 		Channel:         request.Channel,
 		ReleaseType:     domain.ReleaseType(request.ReleaseType),
@@ -187,7 +215,11 @@ func (h releaseHandler) create(c echo.Context) error {
 		GrayPercentage:  request.GrayPercentage,
 		Description:     request.Description,
 		CreatedByUserID: createdByUserID,
-	})
+	}
+	if request.Rollout != nil {
+		input.Rollout = &domain.ReleaseRolloutInput{Steps: request.Rollout.Steps, IntervalMinutes: request.Rollout.IntervalMinutes}
+	}
+	record, route, err := h.service.CreateRelease(c.Request().Context(), input)
 	if err != nil {
 		return releaseErrorResponse(c, err)
 	}
@@ -377,6 +409,24 @@ type capabilityShortfallResponse struct {
 	Provided *int64 `json:"provided"`
 }
 
+// rolloutAction 返回放量计划人工操作的处理函数，权限与调整灰度比例相同（release:create）。
+func (h releaseHandler) rolloutAction(action func(ReleaseService, context.Context, string, string) (domain.ReleaseRecord, error)) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if h.service == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "release service unavailable"})
+		}
+		if err := authorizeCurrentUser(c, h.authService, domain.ActionReleaseCreate, domain.AuthorizationResource{ReleaseID: c.Param("id")}); err != nil {
+			return err
+		}
+		session, _ := consoleSession(c)
+		record, err := action(h.service, c.Request().Context(), c.Param("id"), session.User.ID)
+		if err != nil {
+			return releaseErrorResponse(c, err)
+		}
+		return c.JSON(http.StatusOK, releaseRecordDetailResponse{Release: newReleaseRecordResponse(record)})
+	}
+}
+
 func releaseErrorResponse(c echo.Context, err error) error {
 	var capabilityConflict *domain.ReleaseCapabilityConflictError
 	if errors.As(err, &capabilityConflict) {
@@ -408,6 +458,12 @@ func releaseErrorResponse(c echo.Context, err error) error {
 		return c.JSON(http.StatusConflict, map[string]string{"error": "release not active"})
 	case errors.Is(err, domain.ErrReleaseRollbackUnavailable):
 		return c.JSON(http.StatusConflict, map[string]string{"error": "release rollback unavailable"})
+	case errors.Is(err, domain.ErrInvalidReleaseRollout):
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid release rollout"})
+	case errors.Is(err, domain.ErrReleaseRolloutNotFound):
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "release rollout not found"})
+	case errors.Is(err, domain.ErrReleaseRolloutConflict):
+		return c.JSON(http.StatusConflict, map[string]string{"error": "release rollout conflict"})
 	case errors.Is(err, domain.ErrInvalidReleaseInput):
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid release request"})
 	case errors.Is(err, domain.ErrBuildRecordNotFound):
@@ -469,7 +525,23 @@ func newReleaseRecordResponse(record domain.ReleaseRecord) releaseRecordResponse
 		ExpiresAt:       formatOptionalTime(record.ExpiresAt),
 		Status:          string(record.Status),
 		HealthStatus:    string(record.HealthStatus),
+		Rollout:         newReleaseRolloutResponse(record.Rollout),
 		UpdatedAt:       formatTime(record.UpdatedAt),
+	}
+}
+
+func newReleaseRolloutResponse(rollout *domain.ReleaseRollout) *releaseRolloutResponse {
+	if rollout == nil {
+		return nil
+	}
+	return &releaseRolloutResponse{
+		Steps:           rollout.Steps,
+		IntervalMinutes: rollout.IntervalMinutes,
+		CurrentStep:     rollout.CurrentStep,
+		Status:          string(rollout.Status),
+		Reason:          rollout.Reason,
+		NextStepAt:      formatTime(rollout.NextStepAt),
+		UpdatedAt:       formatTime(rollout.UpdatedAt),
 	}
 }
 

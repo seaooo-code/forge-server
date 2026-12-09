@@ -35,9 +35,11 @@ type App struct {
 	releaseHealth *service.ReleaseHealthService
 	// notifications 在后台投递发布健康相关的通知，见 docs/notifications.md。
 	notifications *service.NotificationService
-	server        *echo.Echo
-	postgres      *pgxpool.Pool
-	otel          otelinfra.ShutdownFunc
+	// releaseRollouts 在后台按健康判定推进分阶段放量，见 docs/release-rollouts.md。
+	releaseRollouts *service.ReleaseRolloutService
+	server          *echo.Echo
+	postgres        *pgxpool.Pool
+	otel            otelinfra.ShutdownFunc
 }
 
 const buildLogCleanupInterval = time.Hour
@@ -184,6 +186,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		pullStats:       pullStatsService,
 		releaseHealth:   releaseHealthService,
 		notifications:   notificationService,
+		releaseRollouts: service.NewReleaseRolloutService(releaseRepository, releaseHealthService, logger),
 		server:          server,
 		postgres:        postgresPool,
 		otel:            otelShutdown,
@@ -229,6 +232,9 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	if a.releaseHealth != nil {
 		go a.releaseHealth.Run(backgroundCtx)
+	}
+	if a.releaseRollouts != nil {
+		go a.releaseRollouts.Run(backgroundCtx)
 	}
 	if a.notifications != nil {
 		go a.notifications.Run(backgroundCtx)
