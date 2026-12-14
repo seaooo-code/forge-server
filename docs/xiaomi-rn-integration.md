@@ -107,7 +107,7 @@ worker 部署在 DevX/Matrix 容器里时没有 Docker，YRN 模块可以改用 
 | zip → `{模块}.{平台}.tar` → 文件 | `dist/{平台}/` 下的散文件 | 去掉两层打包。客户端按清单下载，可以按 sha256 复用未变化的文件（例如图片资源） |
 | `urlmd5` + config 内的 `YRN_BUNDLE_*_MD5` | 清单中每个文件的 `sha256` | 一层校验覆盖所有文件 |
 | `buildnum` / `maketime` / `pack_version` | `buildRecordId`、构建号、`commitSha`、`branch` | 客户端用 `buildRecordId` 判断是否有新版本 |
-| `updateType` / `residentMemory` | 不提供 | 测试源由客户端固定生效方式 |
+| `updateType` / `residentMemory` | 模块的 `updateMode` | 发布时选择立即生效或下次启动生效，提测单固定立即生效 |
 | 一次请求拉取所有 `moduleNames` | 一次请求返回应用下所有模块 | |
 | 灰度 uid / 白名单 | 提测单成员 `userId` 与比例灰度 | 测试场景下由提测单决定成员拿哪个分支的构建 |
 
@@ -115,13 +115,8 @@ worker 部署在 DevX/Matrix 容器里时没有 Docker，YRN 模块可以改用 
 
 ```
 GET {forgeBaseUrl}/api/v1/artifacts/applications/{appSlug}/environments/{env}/manifest
-    ?platform={android|ios}&runtimeVersion={第 4 节规则}&userId={登录账号 ID，可选}
+    ?platform=&runtimeVersion={第 4 节规则}&userId=&deviceId=&appVersion=&osVersion=
 Authorization: Bearer {访问令牌}
 ```
 
-- 访问令牌在 Forge 的「访问令牌」页面生成，只写进测试包。
-- 每个文件带 `path`、`url`、`sha256`、`sizeBytes`。客户端下载后先校验 sha256，再交给加载器。
-- `missingModules` 列出当前没有可用包的模块及原因：`no_release_for_runtime`、`platform_unavailable`、`release not found`、`common_incompatible`。
-- 响应带 `ETag`。下次请求时带上 `If-None-Match: {上次的 ETag}`，清单没变时返回 304 且没有响应体。
-
-客户端需要实现的功能和改动见 [客户端需求](xiaomi-rn-client-requirements.md)，端侧组件的改造方式和 Forge 侧待办见 [客户端对接方案](xiaomi-rn-client-integration-plan.md)。
+协议以 [客户端协议 v1](client-protocol.md) 为准。客户端需要实现的功能和验收标准见 [客户端需求](xiaomi-rn-client-requirements.md)，端侧组件的改造方式和改动范围见 [客户端对接方案](xiaomi-rn-client-integration-plan.md)。

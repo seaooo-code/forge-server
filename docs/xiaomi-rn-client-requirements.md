@@ -17,7 +17,7 @@ Forge 是 RN Bundle 构建与交付平台，部署在公司内网，第一阶段
 ### R1 包源切换（新功能，必做）
 
 - 在测试包的调试菜单里新增一个「RN 包源」选项，可选：内置包、晴空塔（现有逻辑）、Forge。
-- 选择 Forge 后，环境先固定为 `test`，选项从配置读取。不需要填分支或通道：要测哪个需求的包，由测试同学在 Forge 控制台把自己的测试账号加入对应的提测单。
+- 选择 Forge 后，Forge 地址、应用 slug 和环境编码从测试构建的配置读取，不需要测试同学填写（staging 联调用的值见对接方案第 6 节）。不需要填分支或通道：要测哪个需求的包，由测试同学在 Forge 控制台把自己的测试账号加入对应的提测单。
 - 调试菜单里显示当前登录账号的 ID（即请求里的 `userId`），并提供复制按钮，方便测试同学把账号登记到 Forge 的「我的测试账号」。
 - 切换后的设置需要持久化，重启 App 后依然生效。调试菜单里要能一键恢复成默认包源。
 
@@ -26,7 +26,7 @@ Forge 是 RN Bundle 构建与交付平台，部署在公司内网，第一阶段
 - 接口：`GET /api/v1/artifacts/applications/{appSlug}/environments/{env}/manifest?platform=&runtimeVersion=&userId=&deviceId=&appVersion=&osVersion=`
 - 请求头：`Authorization: Bearer {访问令牌}`。令牌由 Forge 生成，只内置在测试构建中。
 - 参数：
-  - `platform`：`android` 或 `ios`。
+  - `platform`：`android` 或 `ios`。鸿蒙传 `harmonyos`，鸿蒙包的构建待确认（见对接方案第 5 节问题 1）。
   - `runtimeVersion`：按 `{SDKVersion}-n{maxNativeApiLevel}-m{moduleIdMapVersion}` 拼接，例如 `725-n1-m24`。三个值分别取自客户端的 RN 引擎版本、`nativeApiLevel`，以及当前 common 包配置里的 `moduleIdMapVersion`。
   - `userId`：当前登录账号的 ID，未登录时不传。Forge 按它匹配提测单成员和比例灰度分桶。
   - `deviceId`：首次启动时生成一个 UUID 并持久化，不要用 IMEI、广告 ID 等设备标识。没有 `userId` 时 Forge 用它做比例灰度分桶，未登录用户也能进灰度。
@@ -37,7 +37,7 @@ Forge 是 RN Bundle 构建与交付平台，部署在公司内网，第一阶段
 ### R3 下载与校验（必做，改造现有逻辑）
 
 - 每个模块对应一组文件（`files[]`），每个文件有 `path`、`url`、`sha256`、`sizeBytes`。按 `path` 把文件还原到模块目录下，目录结构和现在晴空塔包 tar 解开后一致，加载器的读取路径不变。
-- 校验：每个文件下载后核对 sha256，不一致则判定该模块下载失败。Forge 包**不会**再套 zip 或 tar，也**不会**在 config 里注入 `YRN_BUNDLE_MD5` / `YRN_BUNDLE_HBC_MD5`。所以在 Forge 包源下，加载器不能再依赖这两个字段，完整性统一以 sha256 为准。
+- 校验：每个文件下载后核对 `sizeBytes` 和 sha256，不一致则判定该模块下载失败。Forge 包**不会**再套 zip 或 tar。config 里的 `YRN_BUNDLE_MD5` / `YRN_BUNDLE_HBC_MD5` 是 yrn-cli 构建时写入的，Forge 不保证一定存在，所以在 Forge 包源下加载器不能依赖这两个字段，完整性统一以 sha256 为准。
 - 复用：本地按 sha256 缓存文件。新清单里 sha256 没变的文件直接复用，不重复下载，例如没改过的图片资源。
 - 原子性：先下载到临时目录，所有模块都校验通过后再整体切换。任何一个模块失败，就保持当前在用的包不变，并提示失败原因。
 - 签名校验（必做）：客户端内置 Forge 的签名公钥，按 [包签名](artifact-signing.md) 第 5.1 节校验每个模块的 `signature`，并提供强制校验开关（测试包可关，正式环境必须开）。
@@ -47,7 +47,7 @@ Forge 是 RN Bundle 构建与交付平台，部署在公司内网，第一阶段
 
 - 用每个模块的 `buildRecordId` 判断是否有新版本，替代晴空塔的 `buildnum`/`maketime`。`buildRecordId` 变化即视为新版本。
 - 生效方式按模块的 `updateMode`：`immediate` 下载校验完成后立即重新加载（相当于晴空塔的"即时生效"），`next_launch` 下次冷启动生效（相当于"静默生效"），不认识的值按 `next_launch`。同一次清单里只要有一个模块是 `immediate`，整组一起立即生效。命中提测单的模块固定是 `immediate`，测试同学能马上看到效果。不再读晴空塔的 `updateType`/`residentMemory`。
-- 拉包时机：冷启动时拉一次；调试菜单里提供「立即检查更新」按钮。
+- 拉包时机：冷启动、回到前台各拉一次；调试菜单里提供「立即检查更新」按钮。联网监听、定时拉包、RN 页面加载时不拉，见对接方案第 3.5 节。
 
 ### R5 缺包处理（必做）
 
@@ -56,7 +56,7 @@ Forge 是 RN Bundle 构建与交付平台，部署在公司内网，第一阶段
   - `platform_unavailable`：构建产物里没有这个平台；
   - `release not found`：这个 runtimeVersion 下有发布，但都没有命中本次请求（例如只有未分到的比例灰度）；
   - `common_incompatible`：业务包要求的 common API 版本高于这次返回的 common 包（常见于提测单里只换了其中一方）。
-- 处理规则：
+  - 另外还可能出现 `build not found`、`build artifact not available`（构建记录或产物异常）。客户端不需要区分原因，所有原因都按下面的规则回退，只在调试菜单里原样展示。
   - common 包缺失：整组回退到内置包，并提示"Forge 上没有与当前 App 兼容的 common 包"。
   - 只有业务包缺失：这些模块回退到内置包，其余模块照常使用 Forge 包。
 - 调试菜单里要展示缺失的模块和原因。
