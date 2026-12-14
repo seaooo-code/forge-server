@@ -68,7 +68,7 @@ func (f *channelFixture) manifest(t *testing.T, userID string, channel string) d
 		Environment:     f.environment,
 		Platform:        domain.PlatformAndroid,
 		RuntimeVersion:  "rt-1",
-		UserID:          userID,
+		Client:          domain.ClientContext{UserID: userID},
 		Channel:         channel,
 	})
 	if err != nil {

@@ -61,7 +61,7 @@ func TestLaunchReportRequiresTokenAndPassesEvents(t *testing.T) {
 		t.Fatalf("expected 202, got %d: %s", rec.Code, rec.Body.String())
 	}
 	report := service.lastReport
-	if report.ApplicationSlug != "forge-demo" || report.Environment != "test" || report.Channel != "beta" || report.UserID != "10001" || len(report.Events) != 2 {
+	if report.ApplicationSlug != "forge-demo" || report.Environment != "test" || report.Channel != "beta" || report.Client.UserID != "10001" || len(report.Events) != 2 {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 	if event := report.Events[0]; event.Outcome != domain.LaunchOutcomeLaunchFailed || event.Reason != "js_exception" ||

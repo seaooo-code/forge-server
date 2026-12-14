@@ -27,6 +27,12 @@ type ArtifactObjectReader interface {
 	GetArtifactObject(ctx context.Context, record domain.BuildRecord, objectKey string) (domain.ArtifactObject, error)
 }
 
+// ArtifactPatchStore 读取差分补丁，由 postgres.ArtifactPatchRepository 实现。
+type ArtifactPatchStore interface {
+	ListReadyArtifactPatches(ctx context.Context, targetBuildIDs []string) ([]domain.ArtifactPatch, error)
+	GetArtifactPatch(ctx context.Context, targetBuildID string, filePath string, baseSHA256 string) (domain.ArtifactPatch, error)
+}
+
 // ArtifactPullRecorder 记录每次 manifest 请求的解析结果，由 ArtifactPullStatsService 实现。
 type ArtifactPullRecorder interface {
 	RecordManifest(manifest domain.ArtifactApplicationManifest)
@@ -38,6 +44,13 @@ type ArtifactService struct {
 	objectReader    ArtifactObjectReader
 	repository      ArtifactRepository
 	pullRecorder    ArtifactPullRecorder
+	patches         ArtifactPatchStore
+}
+
+// WithPatches 开启差分补丁：manifest 文件项带上可用补丁，下载接口可以下载补丁。
+func (s *ArtifactService) WithPatches(patches ArtifactPatchStore) *ArtifactService {
+	s.patches = patches
+	return s
 }
 
 // WithPullRecorder 开启拉包统计。
@@ -90,15 +103,26 @@ func (s *ArtifactService) DownloadArtifactFile(ctx context.Context, input domain
 	}
 
 	objectKey := ArtifactObjectKey(record, file)
+	name, contentType, sizeBytes := path.Base(normalized.Path), file.ContentType, file.SizeBytes
+	if normalized.PatchBase != "" {
+		if s.patches == nil {
+			return domain.ArtifactObject{}, domain.ErrArtifactNotFound
+		}
+		patch, err := s.patches.GetArtifactPatch(ctx, record.ID, manifestPath, normalized.PatchBase)
+		if err != nil {
+			return domain.ArtifactObject{}, err
+		}
+		objectKey, name, contentType, sizeBytes = patch.ObjectKey, name+"."+patch.Algorithm, "application/octet-stream", patch.SizeBytes
+	}
 	object, err := s.objectReader.GetArtifactObject(ctx, record, objectKey)
 	if err != nil {
 		return domain.ArtifactObject{}, err
 	}
-	object.ContentType = firstNonEmpty(object.ContentType, file.ContentType)
+	object.ContentType = firstNonEmpty(object.ContentType, contentType)
 	if object.ContentLength <= 0 {
-		object.ContentLength = file.SizeBytes
+		object.ContentLength = sizeBytes
 	}
-	object.Name = path.Base(normalized.Path)
+	object.Name = name
 	object.ObjectKey = objectKey
 	object.Path = normalized.Path
 	return object, nil
@@ -123,7 +147,7 @@ func (s *ArtifactService) GetApplicationManifest(ctx context.Context, input doma
 		Environment:    source.Environment,
 		Platform:       normalized.Platform,
 		RuntimeVersion: normalized.RuntimeVersion,
-		UserID:         normalized.UserID,
+		UserID:         normalized.Client.UserID,
 		Channel:        source.Channel,
 		Modules:        []domain.ArtifactModuleManifest{},
 		MissingModules: []domain.ArtifactMissingModule{},
@@ -165,7 +189,7 @@ func (s *ArtifactService) GetApplicationManifest(ctx context.Context, input doma
 
 		if module.TestPlanMatches > 1 {
 			// 冲突规则保证一个 userId 在一个模块上最多命中一张提测单，出现多张说明并发写入留下了例外，已按最近更新取了一张。
-			slog.WarnContext(ctx, "artifact manifest matched multiple test plans", "module", module.ID, "environment", normalized.Environment, "userId", normalized.UserID, "matches", module.TestPlanMatches, "testPlan", module.TestPlanID)
+			slog.WarnContext(ctx, "artifact manifest matched multiple test plans", "module", module.ID, "environment", normalized.Environment, "userId", normalized.Client.UserID, "matches", module.TestPlanMatches, "testPlan", module.TestPlanID)
 		}
 		resolvedBuilds[module.ID] = record
 		result.Modules = append(result.Modules, domain.ArtifactModuleManifest{
@@ -177,6 +201,7 @@ func (s *ArtifactService) GetApplicationManifest(ctx context.Context, input doma
 			GrayStrategy:   module.GrayStrategy,
 			GrayPercentage: module.GrayPercentage,
 			Source:         artifactSource(module),
+			UpdateMode:     artifactUpdateMode(module),
 			Channel:        module.Channel,
 			Signature:      record.Signature,
 			TestPlanID:     module.TestPlanID,
@@ -209,6 +234,7 @@ func (s *ArtifactService) GetApplicationManifest(ctx context.Context, input doma
 		compatible = append(compatible, module)
 	}
 	result.Modules = compatible
+	s.attachArtifactPatches(ctx, normalized, result.Modules, resolvedBuilds)
 	if s.pullRecorder != nil {
 		s.pullRecorder.RecordManifest(result)
 	}
@@ -222,8 +248,10 @@ func normalizeArtifactDownloadInput(input domain.ArtifactDownloadInput) (domain.
 		Environment:     strings.TrimSpace(input.Environment),
 		BuildRecordID:   strings.TrimSpace(input.BuildRecordID),
 		Platform:        strings.TrimSpace(input.Platform),
+		PatchBase:       strings.TrimSpace(input.PatchBase),
 	}
-	if normalized.Platform != "" && !domain.IsValidPlatform(normalized.Platform) {
+	if normalized.Platform != "" && !domain.IsValidPlatform(normalized.Platform) ||
+		normalized.PatchBase != "" && !isSHA256Hex(normalized.PatchBase) {
 		return domain.ArtifactDownloadInput{}, domain.ErrInvalidArtifactInput
 	}
 	artifactPath, err := normalizeArtifactFilePath(input.Path)
@@ -248,12 +276,13 @@ func normalizeArtifactManifestInput(input domain.ArtifactManifestInput) (domain.
 		Environment:     strings.TrimSpace(input.Environment),
 		Platform:        strings.TrimSpace(input.Platform),
 		RuntimeVersion:  strings.TrimSpace(input.RuntimeVersion),
-		UserID:          strings.TrimSpace(input.UserID),
 		Channel:         strings.TrimSpace(input.Channel),
 	}
-	if !domain.IsValidApplicationSlug(normalized.ApplicationSlug) ||
+	client, ok := input.Client.Normalize()
+	normalized.Client = client
+	if !ok ||
+		!domain.IsValidApplicationSlug(normalized.ApplicationSlug) ||
 		normalized.Environment == "" ||
-		len(normalized.UserID) > 128 ||
 		normalized.Channel != "" && !domain.IsValidReleaseChannelCode(normalized.Channel) ||
 		!domain.IsValidPlatform(normalized.Platform) ||
 		!domain.IsValidRuntimeVersion(normalized.RuntimeVersion) {
@@ -317,6 +346,66 @@ func resolvedArtifactManifestFiles(input domain.ArtifactManifestInput, record do
 	return files
 }
 
+// attachArtifactPatches 给 manifest 文件项挂上可用的差分补丁。读补丁失败只记日志：没有补丁客户端照常下载完整文件。
+func (s *ArtifactService) attachArtifactPatches(ctx context.Context, input domain.ArtifactManifestInput, modules []domain.ArtifactModuleManifest, records map[string]domain.BuildRecord) {
+	if s.patches == nil || len(modules) == 0 {
+		return
+	}
+	buildIDs := make([]string, 0, len(modules))
+	for _, module := range modules {
+		buildIDs = append(buildIDs, module.BuildRecordID)
+	}
+	patches, err := s.patches.ListReadyArtifactPatches(ctx, buildIDs)
+	if err != nil {
+		slog.WarnContext(ctx, "list artifact patches failed", "error", err)
+		return
+	}
+	byFile := map[string][]domain.ArtifactPatch{}
+	for _, patch := range patches {
+		key := patch.TargetBuildID + "\x00" + patch.FilePath
+		byFile[key] = append(byFile[key], patch)
+	}
+	for i, module := range modules {
+		record := records[module.ID]
+		for j, file := range module.Files {
+			filePath := input.Platform + "/" + file.Path
+			for _, patch := range byFile[module.BuildRecordID+"\x00"+filePath] {
+				// 补丁按生成时的目标 sha256 记录，和清单不一致时说明不是同一个文件，不下发。
+				if patch.TargetSHA256 != file.SHA256 {
+					continue
+				}
+				modules[i].Files[j].Patches = append(modules[i].Files[j].Patches, domain.ArtifactFilePatch{
+					BaseSHA256: patch.BaseSHA256,
+					URL:        artifactPatchURL(input, record, patch, file.Path),
+					SizeBytes:  patch.SizeBytes,
+					SHA256:     patch.SHA256,
+					Algorithm:  patch.Algorithm,
+				})
+			}
+		}
+	}
+}
+
+// artifactPatchURL 与文件地址规则相同：配置了公开地址时直接用对象存储地址，否则走下载接口并带上 patchBase。
+func artifactPatchURL(input domain.ArtifactManifestInput, record domain.BuildRecord, patch domain.ArtifactPatch, filePath string) string {
+	if strings.TrimSpace(record.StoragePublicBaseURL) != "" {
+		return artifactFileURL(input, record, patch.ObjectKey, filePath)
+	}
+	return artifactFileURL(input, record, "", filePath) + "&patchBase=" + url.QueryEscape(patch.BaseSHA256)
+}
+
+func isSHA256Hex(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, char := range value {
+		if !(char >= '0' && char <= '9' || char >= 'a' && char <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func artifactFileURL(input domain.ArtifactManifestInput, record domain.BuildRecord, objectKey string, filePath string) string {
 	if strings.TrimSpace(record.StoragePublicBaseURL) != "" && objectKey != "" {
 		return strings.TrimRight(strings.TrimSpace(record.StoragePublicBaseURL), "/") + "/" + strings.TrimLeft(objectKey, "/")
@@ -355,6 +444,14 @@ func artifactSource(module domain.ArtifactModuleReleaseSource) domain.ArtifactSo
 	default:
 		return domain.ArtifactSourceFull
 	}
+}
+
+// artifactUpdateMode 返回模块的生效方式：提测单固定立即生效，测试同学要马上看到修复；发布按发布记录。
+func artifactUpdateMode(module domain.ArtifactModuleReleaseSource) domain.UpdateMode {
+	if module.TestPlanID != "" {
+		return domain.UpdateModeImmediate
+	}
+	return module.UpdateMode
 }
 
 func missingArtifactModule(module domain.ArtifactModuleReleaseSource, reason string) domain.ArtifactMissingModule {

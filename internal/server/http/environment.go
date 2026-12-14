@@ -26,6 +26,7 @@ type environmentDetailResponse struct {
 type environmentRequest struct {
 	AllowTestPlans         bool   `json:"allowTestPlans"`
 	Code                   string `json:"code"`
+	DefaultUpdateMode      string `json:"defaultUpdateMode"`
 	Description            string `json:"description"`
 	Name                   string `json:"name"`
 	Status                 string `json:"status"`
@@ -35,6 +36,7 @@ type environmentRequest struct {
 
 type environmentResponse struct {
 	AllowTestPlans           bool   `json:"allowTestPlans"`
+	DefaultUpdateMode        string `json:"defaultUpdateMode"`
 	ID                       string `json:"id"`
 	Name                     string `json:"name"`
 	Status                   string `json:"status"`
@@ -141,6 +143,7 @@ func bindEnvironmentRequest(c echo.Context) (domain.EnvironmentInput, bool) {
 		Status:                 domain.EnvironmentStatus(request.Status),
 		Tone:                   request.Tone,
 		AllowTestPlans:         request.AllowTestPlans,
+		DefaultUpdateMode:      domain.UpdateMode(request.DefaultUpdateMode),
 		Description:            request.Description,
 		StorageConfigurationID: request.StorageConfigurationID,
 	}, true
@@ -171,6 +174,7 @@ func newEnvironmentResponse(environment domain.Environment) environmentResponse 
 		StorageConfigurationID:   environment.StorageConfigurationID,
 		StorageConfigurationName: environment.StorageConfigurationName,
 		AllowTestPlans:           environment.AllowTestPlans,
+		DefaultUpdateMode:        string(environment.DefaultUpdateMode),
 		UpdatedAt:                formatTime(environment.UpdatedAt),
 	}
 }

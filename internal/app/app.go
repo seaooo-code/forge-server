@@ -108,7 +108,8 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	artifactRepository := postgres.NewArtifactRepository(postgresPool, secrets)
 	pullStatsService := service.NewArtifactPullStatsService(postgres.NewArtifactPullStatsRepository(postgresPool), logger)
 	artifactService := service.NewArtifactService(artifactRepository, buildRepository, artifactManifestReader, artifactObjectReader).
-		WithPullRecorder(pullStatsService)
+		WithPullRecorder(pullStatsService).
+		WithPatches(postgres.NewArtifactPatchRepository(postgresPool))
 	artifactAccessTokenRepository := postgres.NewArtifactAccessTokenRepository(postgresPool)
 	artifactAccessTokenService := service.NewArtifactAccessTokenService(artifactAccessTokenRepository)
 	releaseRepository := postgres.NewReleaseRepository(postgresPool)

@@ -21,14 +21,16 @@ type artifactHandler struct {
 }
 
 type artifactManifestResponse struct {
-	Application    artifactApplicationResponse      `json:"application"`
-	Environment    artifactEnvironmentResponse      `json:"environment"`
-	Platform       string                           `json:"platform"`
-	RuntimeVersion string                           `json:"runtimeVersion"`
-	UserID         string                           `json:"userId"`
-	Channel        string                           `json:"channel"`
-	Modules        []artifactModuleManifestResponse `json:"modules"`
-	MissingModules []artifactMissingModuleResponse  `json:"missingModules"`
+	// ProtocolVersion 是客户端协议版本，见 docs/client-protocol.md。
+	ProtocolVersion int                              `json:"protocolVersion"`
+	Application     artifactApplicationResponse      `json:"application"`
+	Environment     artifactEnvironmentResponse      `json:"environment"`
+	Platform        string                           `json:"platform"`
+	RuntimeVersion  string                           `json:"runtimeVersion"`
+	UserID          string                           `json:"userId"`
+	Channel         string                           `json:"channel"`
+	Modules         []artifactModuleManifestResponse `json:"modules"`
+	MissingModules  []artifactMissingModuleResponse  `json:"missingModules"`
 }
 
 type artifactApplicationResponse struct {
@@ -51,6 +53,7 @@ type artifactModuleManifestResponse struct {
 	GrayStrategy   string                         `json:"grayStrategy"`
 	GrayPercentage int                            `json:"grayPercentage"`
 	Source         string                         `json:"source"`
+	UpdateMode     string                         `json:"updateMode"`
 	Channel        string                         `json:"channel"`
 	Signature      *artifactSignatureResponse     `json:"signature"`
 	TestPlan       *artifactTestPlanResponse      `json:"testPlan"`
@@ -78,6 +81,16 @@ type artifactManifestFileResponse struct {
 	SHA256      string `json:"sha256"`
 	// Digests 键为算法名（sha256、md5），由 FORGE_ARTIFACT_DIGESTS 决定。
 	Digests map[string]string `json:"digests"`
+	// Patches 是可用的差分补丁，没有时为空数组，见 docs/client-protocol.md 第 6 节。
+	Patches []artifactFilePatchResponse `json:"patches"`
+}
+
+type artifactFilePatchResponse struct {
+	BaseSHA256 string `json:"baseSha256"`
+	URL        string `json:"url"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	SHA256     string `json:"sha256"`
+	Algorithm  string `json:"algorithm"`
 }
 
 type artifactTestPlanResponse struct {
@@ -111,6 +124,7 @@ func (h artifactHandler) downloadFile(c echo.Context) error {
 		BuildRecordID:   c.Param("buildId"),
 		Platform:        c.QueryParam("platform"),
 		Path:            c.QueryParam("path"),
+		PatchBase:       c.QueryParam("patchBase"),
 	})
 	if err != nil {
 		return artifactErrorResponse(c, err)
@@ -145,8 +159,13 @@ func (h artifactHandler) manifest(c echo.Context) error {
 		Environment:     c.Param("environment"),
 		Platform:        c.QueryParam("platform"),
 		RuntimeVersion:  c.QueryParam("runtimeVersion"),
-		UserID:          c.QueryParam("userId"),
-		Channel:         c.QueryParam("channel"),
+		Client: domain.ClientContext{
+			UserID:     c.QueryParam("userId"),
+			DeviceID:   c.QueryParam("deviceId"),
+			AppVersion: c.QueryParam("appVersion"),
+			OSVersion:  c.QueryParam("osVersion"),
+		},
+		Channel: c.QueryParam("channel"),
 	})
 	if err != nil {
 		return artifactErrorResponse(c, err)
@@ -158,6 +177,7 @@ func (h artifactHandler) manifest(c echo.Context) error {
 	}
 	// 客户端冷启动和回到前台都会拉清单，内容没变时用 304 省掉响应体。
 	// ETag 取响应体哈希，platform、runtimeVersion、userId、channel 都在响应体里，不同请求的 ETag 自然不同。
+	// deviceId 不在响应体里，它只影响分桶，分桶结果不同响应体就不同。
 	sum := sha256.Sum256(body)
 	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
 	c.Response().Header().Set("ETag", etag)
@@ -195,6 +215,7 @@ func artifactErrorResponse(c echo.Context, err error) error {
 
 func newArtifactManifestResponse(manifest domain.ArtifactApplicationManifest) artifactManifestResponse {
 	return artifactManifestResponse{
+		ProtocolVersion: domain.ClientProtocolVersion,
 		Application: artifactApplicationResponse{
 			ID:   manifest.Application.ID,
 			Name: manifest.Application.Name,
@@ -238,6 +259,7 @@ func newArtifactModuleManifestResponses(modules []domain.ArtifactModuleManifest)
 			GrayStrategy:   string(module.GrayStrategy),
 			GrayPercentage: module.GrayPercentage,
 			Source:         string(module.Source),
+			UpdateMode:     string(module.UpdateMode),
 			Channel:        module.Channel,
 			Signature:      signature,
 			TestPlan:       testPlan,
@@ -259,6 +281,12 @@ func newArtifactManifestFileResponses(files []domain.ArtifactManifestResolvedFil
 		if digests == nil {
 			digests = map[string]string{}
 		}
+		patches := make([]artifactFilePatchResponse, 0, len(file.Patches))
+		for _, patch := range file.Patches {
+			patches = append(patches, artifactFilePatchResponse{
+				BaseSHA256: patch.BaseSHA256, URL: patch.URL, SizeBytes: patch.SizeBytes, SHA256: patch.SHA256, Algorithm: patch.Algorithm,
+			})
+		}
 		responses = append(responses, artifactManifestFileResponse{
 			Path:        file.Path,
 			URL:         file.URL,
@@ -266,6 +294,7 @@ func newArtifactManifestFileResponses(files []domain.ArtifactManifestResolvedFil
 			SizeBytes:   file.SizeBytes,
 			SHA256:      file.SHA256,
 			Digests:     digests,
+			Patches:     patches,
 		})
 	}
 	return responses

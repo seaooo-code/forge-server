@@ -31,6 +31,8 @@ type ArtifactDownloadInput struct {
 	// Platform 非空时 Path 是去掉平台前缀后的路径，按 {Platform}/{Path} 查找文件。
 	Platform string
 	Path     string
+	// PatchBase 非空时下载该文件相对这个基线 sha256 的差分补丁，而不是文件本身。
+	PatchBase string
 }
 
 type ArtifactManifestInput struct {
@@ -38,8 +40,8 @@ type ArtifactManifestInput struct {
 	Environment     string
 	Platform        string
 	RuntimeVersion  string
-	// UserID 是客户端上报的用户标识：用于匹配提测单成员和比例灰度分桶，为空时只按全量下发。
-	UserID string
+	// Client 是客户端上下文：UserID 匹配提测单成员，SubjectKey() 做比例灰度分桶，两者都为空时只按全量下发。
+	Client ClientContext
 	// Channel 是客户端上报的渠道，为空表示默认渠道。
 	Channel string
 }
@@ -82,6 +84,8 @@ type ArtifactModuleReleaseSource struct {
 	ReleaseType    ReleaseType
 	GrayStrategy   ReleaseGrayStrategy
 	GrayPercentage int
+	// UpdateMode 是命中的发布的生效方式；命中提测单时为空，由服务层按立即生效下发。
+	UpdateMode UpdateMode
 	// Channel 是命中的发布所属的渠道；命中默认渠道或提测单时为空。
 	Channel       string
 	BuildRecordID string
@@ -115,6 +119,7 @@ type ArtifactModuleManifest struct {
 	GrayStrategy   ReleaseGrayStrategy
 	GrayPercentage int
 	Source         ArtifactSource
+	UpdateMode     UpdateMode
 	Channel        string
 	// Signature 是命中构建的签名，构建未签名时各字段为空。
 	Signature     ArtifactSignature
@@ -136,6 +141,8 @@ type ArtifactManifestResolvedFile struct {
 	SHA256      string
 	// Digests 来自清单文件项的 digests；旧清单没有该字段时用 sha256 补齐。
 	Digests map[string]string
+	// Patches 是可用的差分补丁，按基线 sha256 区分，没有时为空。
+	Patches []ArtifactFilePatch
 }
 
 type ArtifactMissingModule struct {

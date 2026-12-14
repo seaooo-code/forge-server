@@ -123,6 +123,8 @@ func TestArtifactServiceManifestRequiresPlatformAndRuntimeVersion(t *testing.T) 
 		{ApplicationSlug: "seaooo", Environment: "qa", Platform: domain.PlatformAndroid, RuntimeVersion: "1.0.0/beta"},
 		{ApplicationSlug: "seaooo", Environment: "qa", Platform: domain.PlatformAndroid, RuntimeVersion: "1.0.0", Channel: "Beta"},
 		{ApplicationSlug: "seaooo", Environment: "qa", Platform: domain.PlatformAndroid, RuntimeVersion: "1.0.0", Channel: "1beta"},
+		{ApplicationSlug: "seaooo", Environment: "qa", Platform: domain.PlatformAndroid, RuntimeVersion: "1.0.0", Client: domain.ClientContext{DeviceID: strings.Repeat("d", 129)}},
+		{ApplicationSlug: "seaooo", Environment: "qa", Platform: domain.PlatformAndroid, RuntimeVersion: "1.0.0", Client: domain.ClientContext{AppVersion: "5\n10"}},
 	} {
 		if _, err := service.GetApplicationManifest(context.Background(), input); !errors.Is(err, domain.ErrInvalidArtifactInput) {
 			t.Fatalf("expected invalid artifact input for %+v, got %v", input, err)
@@ -160,6 +162,7 @@ func TestArtifactServiceManifestResolvesURLsAndMissingModules(t *testing.T) {
 					Kind:            domain.ModuleKindFeature,
 					ReleaseID:       "018f4d7a-0a6c-789b-9c12-36a4dfd9d002",
 					ReleaseType:     domain.ReleaseTypeFull,
+					UpdateMode:      domain.UpdateModeNextLaunch,
 					BuildRecordID:   secondRecord.ID,
 					HasRuntimeRoute: true,
 				},
@@ -209,7 +212,7 @@ func TestArtifactServiceManifestResolvesURLsAndMissingModules(t *testing.T) {
 		Environment:     "qa",
 		Platform:        " android ",
 		RuntimeVersion:  "1.0.0",
-		UserID:          " 1001 ",
+		Client:          domain.ClientContext{UserID: " 1001 "},
 	})
 	if err != nil {
 		t.Fatalf("get application manifest: %v", err)
@@ -225,6 +228,10 @@ func TestArtifactServiceManifestResolvesURLsAndMissingModules(t *testing.T) {
 	}
 	if profile.Source != domain.ArtifactSourceTestPlan || profile.TestPlanName != "登录改版" || profile.ReleaseID != "" {
 		t.Fatalf("expected module from test plan without release fields, got %+v", profile)
+	}
+	// 提测单固定立即生效，发布按发布记录的生效方式。
+	if profile.UpdateMode != domain.UpdateModeImmediate || manifest.Modules[1].UpdateMode != domain.UpdateModeNextLaunch {
+		t.Fatalf("unexpected update modes: %q %q", profile.UpdateMode, manifest.Modules[1].UpdateMode)
 	}
 	if home := manifest.Modules[1]; home.Source != domain.ArtifactSourceFull || home.TestPlanID != "" {
 		t.Fatalf("expected full release module, got %+v", home)

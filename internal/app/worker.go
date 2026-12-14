@@ -11,6 +11,7 @@ import (
 	"forge-server/internal/domain"
 	otelinfra "forge-server/internal/infra/otel"
 	"forge-server/internal/infra/postgres"
+	s3infra "forge-server/internal/infra/s3"
 	"forge-server/internal/infra/secretbox"
 	"forge-server/internal/service"
 	"forge-server/internal/worker"
@@ -23,6 +24,7 @@ type WorkerApp struct {
 	postgres *pgxpool.Pool
 	otel     otelinfra.ShutdownFunc
 	worker   *worker.Worker
+	patches  *service.ArtifactPatchService
 }
 
 func NewWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) (*WorkerApp, error) {
@@ -107,11 +109,16 @@ func NewWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Wo
 		ShutdownGrace: cfg.Worker.ShutdownGrace,
 	})
 
+	// 差分补丁：发布时排队的补丁任务由 worker 生成，见 docs/client-protocol.md 第 6 节。
+	patchService := service.NewArtifactPatchService(postgres.NewArtifactPatchRepository(postgresPool), buildRepository,
+		s3infra.NewManifestReader(), s3infra.NewObjectReader(), s3infra.ObjectPresigner{}, logger, cfg.Worker.ID, cfg.Worker.PollInterval)
+
 	return &WorkerApp{
 		cfg:      cfg,
 		postgres: postgresPool,
 		otel:     otelShutdown,
 		worker:   buildWorker,
+		patches:  patchService,
 	}, nil
 }
 
@@ -125,8 +132,10 @@ func workerBuildModes(values []string) []domain.BuildMode {
 }
 
 func (a *WorkerApp) Run(ctx context.Context) error {
-	// worker 领取所有租户的构建，查询不按租户过滤。
-	return a.worker.Run(domain.WithSystemScope(ctx))
+	// worker 领取所有租户的构建和补丁任务，查询不按租户过滤。
+	ctx = domain.WithSystemScope(ctx)
+	go a.patches.Run(ctx)
+	return a.worker.Run(ctx)
 }
 
 func (a *WorkerApp) Shutdown(ctx context.Context) error {

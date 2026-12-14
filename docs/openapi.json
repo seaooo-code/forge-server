@@ -966,6 +966,42 @@
         ],
         "type": "object"
       },
+      "ArtifactFilePatch": {
+        "properties": {
+          "algorithm": {
+            "description": "Patch format. bsdiff is standard BSDIFF40 with bzip2, compatible with the reference bspatch. Verify the patched file against the file's sha256; on any failure download the full file.",
+            "enum": [
+              "bsdiff"
+            ],
+            "type": "string"
+          },
+          "baseSha256": {
+            "description": "SHA-256 of the base file this patch applies to. Use the patch only when the local file at the same path has exactly this digest.",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Patch SHA-256, to verify the downloaded patch before applying it.",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "Patch size in bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Patch download URL, same rules as the file url.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseSha256",
+          "url",
+          "sizeBytes",
+          "sha256",
+          "algorithm"
+        ],
+        "type": "object"
+      },
       "ArtifactManifestApplication": {
         "properties": {
           "id": {
@@ -1019,6 +1055,12 @@
             "description": "File digests keyed by algorithm (sha256, md5), configured by FORGE_ARTIFACT_DIGESTS on the worker. Manifests generated before digests existed fall back to {sha256}.",
             "type": "object"
           },
+          "patches": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactFilePatch"
+            },
+            "type": "array"
+          },
           "path": {
             "description": "File path relative to the requested platform directory (platform prefix removed).",
             "type": "string"
@@ -1043,7 +1085,8 @@
           "contentType",
           "sizeBytes",
           "sha256",
-          "digests"
+          "digests",
+          "patches"
         ],
         "type": "object"
       },
@@ -1147,6 +1190,14 @@
             ],
             "description": "Matched test plan when source is testPlan, otherwise null.",
             "nullable": true
+          },
+          "updateMode": {
+            "description": "How the client applies this module once downloaded and verified. next_launch: on the next cold start; immediate: reload right away. Test plans are always immediate.",
+            "enum": [
+              "next_launch",
+              "immediate"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -1156,6 +1207,7 @@
           "releaseId",
           "releaseType",
           "source",
+          "updateMode",
           "channel",
           "signature",
           "testPlan",
@@ -1201,6 +1253,11 @@
             ],
             "type": "string"
           },
+          "protocolVersion": {
+            "description": "Client protocol version, currently 1. Raised only for changes clients must understand; new fields do not raise it and clients must ignore unknown fields. See docs/client-protocol.md.",
+            "format": "int32",
+            "type": "integer"
+          },
           "runtimeVersion": {
             "description": "Requested runtimeVersion.",
             "type": "string"
@@ -1211,6 +1268,7 @@
           }
         },
         "required": [
+          "protocolVersion",
           "application",
           "environment",
           "platform",
@@ -3389,6 +3447,14 @@
             "description": "Whether test plans in this environment take effect in client manifest resolution. Defaults to false.",
             "type": "boolean"
           },
+          "defaultUpdateMode": {
+            "description": "Update mode of new releases that do not specify one. See docs/client-protocol.md.",
+            "enum": [
+              "next_launch",
+              "immediate"
+            ],
+            "type": "string"
+          },
           "description": {
             "description": "Environment description.",
             "type": "string"
@@ -3443,6 +3509,7 @@
           "storageConfigurationId",
           "storageConfigurationName",
           "allowTestPlans",
+          "defaultUpdateMode",
           "updatedAt"
         ],
         "type": "object"
@@ -3455,6 +3522,15 @@
           },
           "code": {
             "description": "Environment id.",
+            "type": "string"
+          },
+          "defaultUpdateMode": {
+            "description": "Update mode of new releases that do not specify one. Defaults to next_launch.",
+            "enum": [
+              "",
+              "next_launch",
+              "immediate"
+            ],
             "type": "string"
           },
           "description": {
@@ -3517,6 +3593,15 @@
           },
           "code": {
             "description": "Environment id.",
+            "type": "string"
+          },
+          "defaultUpdateMode": {
+            "description": "Update mode of new releases that do not specify one. Defaults to next_launch.",
+            "enum": [
+              "",
+              "next_launch",
+              "immediate"
+            ],
             "type": "string"
           },
           "description": {
@@ -3714,8 +3799,16 @@
       },
       "LaunchReportRequest": {
         "properties": {
+          "appVersion": {
+            "description": "Native app version, same as in the manifest request.",
+            "type": "string"
+          },
           "channel": {
             "description": "Release channel the client reported when pulling the manifest; empty for the default channel.",
+            "type": "string"
+          },
+          "deviceId": {
+            "description": "Client device id, same as in the manifest request.",
             "type": "string"
           },
           "events": {
@@ -3723,6 +3816,10 @@
               "$ref": "#/components/schemas/LaunchReportEvent"
             },
             "type": "array"
+          },
+          "osVersion": {
+            "description": "OS version, same as in the manifest request.",
+            "type": "string"
           },
           "platform": {
             "description": "Client platform.",
@@ -3738,7 +3835,7 @@
             "type": "string"
           },
           "userId": {
-            "description": "Client user id. Users are deduplicated per 5-minute bucket; events without userId are counted but do not take part in health judgment.",
+            "description": "Client user id, same as in the manifest request. Users are deduplicated per 5-minute bucket by userId, or by deviceId when userId is empty; events with neither are counted but do not take part in health judgment.",
             "type": "string"
           }
         },
@@ -4742,6 +4839,15 @@
           },
           "rollout": {
             "$ref": "#/components/schemas/ReleaseRolloutRequest"
+          },
+          "updateMode": {
+            "description": "How clients apply this release. Empty or omitted uses the environment's defaultUpdateMode. Rollbacks are always immediate.",
+            "enum": [
+              "",
+              "next_launch",
+              "immediate"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -5156,6 +5262,14 @@
             ],
             "type": "string"
           },
+          "updateMode": {
+            "description": "How clients apply this release. See docs/client-protocol.md.",
+            "enum": [
+              "next_launch",
+              "immediate"
+            ],
+            "type": "string"
+          },
           "updatedAt": {
             "description": "Release update time.",
             "format": "date-time",
@@ -5173,6 +5287,7 @@
           "channel",
           "releaseType",
           "runtimeVersion",
+          "updateMode",
           "status",
           "healthStatus",
           "rollout",
@@ -9712,11 +9827,38 @@
             }
           },
           {
-            "description": "Optional client user id, for example the signed-in account id. Each module resolves in order: an active test plan this user is a member of, then percentage gray bucketed by userId, then the full release. Without userId only full releases are returned.",
+            "description": "Optional client user id, for example the signed-in account id, at most 128 characters. Each module resolves in order: an active test plan this user is a member of, then percentage gray bucketed by userId (or deviceId when userId is empty), then the full release.",
             "in": "query",
             "name": "userId",
             "schema": {
               "description": "Client user id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional random id generated by the client on install and persisted, at most 128 characters. Used for percentage gray bucketing when userId is empty. Without userId and deviceId only full releases are returned. See docs/client-protocol.md.",
+            "in": "query",
+            "name": "deviceId",
+            "schema": {
+              "description": "Client device id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional native app version, at most 64 characters. Reserved for targeting; currently only validated.",
+            "in": "query",
+            "name": "appVersion",
+            "schema": {
+              "description": "Native app version.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional OS version, at most 64 characters. Reserved for targeting; currently only validated.",
+            "in": "query",
+            "name": "osVersion",
+            "schema": {
+              "description": "OS version.",
               "type": "string"
             }
           },
@@ -9879,6 +10021,15 @@
             "required": true,
             "schema": {
               "description": "Artifact file relative path.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional base file SHA-256. When present, downloads the differential patch of this file against that base instead of the file itself. Use the url from the manifest file's patches instead of building it.",
+            "in": "query",
+            "name": "patchBase",
+            "schema": {
+              "description": "Base file SHA-256, 64 lowercase hex characters.",
               "type": "string"
             }
           }

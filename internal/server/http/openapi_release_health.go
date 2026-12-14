@@ -31,7 +31,10 @@ func addReleaseHealthOpenAPI(doc *openapi3.T) {
 		WithProperty("platform", enumStringSchema("Client platform.", domain.BuildPlatforms...)).
 		WithProperty("runtimeVersion", stringSchema("Client runtimeVersion.")).
 		WithProperty("channel", stringSchema("Release channel the client reported when pulling the manifest; empty for the default channel.")).
-		WithProperty("userId", stringSchema("Client user id. Users are deduplicated per 5-minute bucket; events without userId are counted but do not take part in health judgment.")).
+		WithProperty("userId", stringSchema("Client user id, same as in the manifest request. Users are deduplicated per 5-minute bucket by userId, or by deviceId when userId is empty; events with neither are counted but do not take part in health judgment.")).
+		WithProperty("deviceId", stringSchema("Client device id, same as in the manifest request.")).
+		WithProperty("appVersion", stringSchema("Native app version, same as in the manifest request.")).
+		WithProperty("osVersion", stringSchema("OS version, same as in the manifest request.")).
 		WithPropertyRef("events", arraySchemaRef("LaunchReportEvent")))
 	schemas["LaunchReportResponse"] = schemaValue(objectSchema("accepted").
 		WithProperty("accepted", int32Schema("Events counted. Malformed or expired events are skipped without failing the batch.")))

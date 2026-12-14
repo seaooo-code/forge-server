@@ -160,6 +160,7 @@ func TestIntegrationTenantScopedQueries(t *testing.T) {
 		}
 		if _, err := environments.CreateEnvironment(domain.WithTenant(ctx, tenantID), domain.EnvironmentInput{
 			Code: "prod", Name: "生产", Status: domain.EnvironmentStatusHealthy, Tone: "blue", StorageConfigurationID: storageID,
+			DefaultUpdateMode: domain.UpdateModeNextLaunch,
 		}); err != nil {
 			t.Fatalf("create environment: %v", err)
 		}
@@ -184,6 +185,7 @@ func TestIntegrationTenantScopedQueries(t *testing.T) {
 	// 跨租户引用存储配置被组合外键拒绝。
 	if _, err := environments.CreateEnvironment(domain.WithTenant(ctx, "tnt-a-"+suffix), domain.EnvironmentInput{
 		Code: "dev", Name: "开发", Status: domain.EnvironmentStatusHealthy, Tone: "blue", StorageConfigurationID: "storage-tnt-b-" + suffix,
+		DefaultUpdateMode: domain.UpdateModeNextLaunch,
 	}); !errors.Is(err, domain.ErrStorageConfigurationNotFound) {
 		t.Fatalf("expected cross tenant storage rejected, got %v", err)
 	}

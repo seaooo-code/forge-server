@@ -86,6 +86,7 @@ func validateReleaseCreateInput(input domain.ReleaseCreateInput) (domain.Release
 		ReleaseType:     releaseType,
 		GrayStrategy:    grayStrategy,
 		GrayPercentage:  input.GrayPercentage,
+		UpdateMode:      domain.UpdateMode(strings.TrimSpace(string(input.UpdateMode))),
 		Description:     strings.TrimSpace(input.Description),
 		CreatedByUserID: strings.TrimSpace(input.CreatedByUserID),
 		Rollout:         input.Rollout,
@@ -93,6 +94,7 @@ func validateReleaseCreateInput(input domain.ReleaseCreateInput) (domain.Release
 	if normalized.BuildRecordID == "" ||
 		normalized.CreatedByUserID == "" ||
 		normalized.Channel != "" && !domain.IsValidReleaseChannelCode(normalized.Channel) ||
+		normalized.UpdateMode != "" && !domain.IsValidUpdateMode(normalized.UpdateMode) ||
 		!domain.IsValidReleaseType(normalized.ReleaseType) {
 		return domain.ReleaseCreateInput{}, domain.ErrInvalidReleaseInput
 	}
@@ -223,9 +225,11 @@ func (s *ReleaseService) RollbackRelease(ctx context.Context, input domain.Relea
 		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, err
 	}
 	return s.repository.CreateRelease(ctx, domain.ReleaseCreateInput{
-		BuildRecordID:         previous.BuildRecordID,
-		Channel:               current.Channel,
-		ReleaseType:           domain.ReleaseTypeFull,
+		BuildRecordID: previous.BuildRecordID,
+		Channel:       current.Channel,
+		ReleaseType:   domain.ReleaseTypeFull,
+		// 回滚固定立即生效：已经拿到坏包的用户应该尽快换掉，不等下次启动。
+		UpdateMode:            domain.UpdateModeImmediate,
 		Description:           normalized.Description,
 		CreatedByUserID:       normalized.ActorUserID,
 		RollbackFromReleaseID: normalized.ID,

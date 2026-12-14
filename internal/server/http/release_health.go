@@ -28,6 +28,9 @@ type launchReportRequest struct {
 	RuntimeVersion string                     `json:"runtimeVersion"`
 	Channel        string                     `json:"channel"`
 	UserID         string                     `json:"userId"`
+	DeviceID       string                     `json:"deviceId"`
+	AppVersion     string                     `json:"appVersion"`
+	OSVersion      string                     `json:"osVersion"`
 	Events         []launchReportEventRequest `json:"events"`
 }
 
@@ -111,8 +114,13 @@ func (h releaseHealthHandler) report(c echo.Context) error {
 		Platform:        request.Platform,
 		RuntimeVersion:  request.RuntimeVersion,
 		Channel:         request.Channel,
-		UserID:          request.UserID,
-		Events:          make([]domain.LaunchReportEvent, 0, len(request.Events)),
+		Client: domain.ClientContext{
+			UserID:     request.UserID,
+			DeviceID:   request.DeviceID,
+			AppVersion: request.AppVersion,
+			OSVersion:  request.OSVersion,
+		},
+		Events: make([]domain.LaunchReportEvent, 0, len(request.Events)),
 	}
 	for _, event := range request.Events {
 		item := domain.LaunchReportEvent{

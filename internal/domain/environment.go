@@ -27,7 +27,9 @@ type Environment struct {
 	StorageConfigurationName string
 	// AllowTestPlans 表示该环境里的提测单会在 manifest 解析中生效，默认关闭，见 docs/test-plans.md。
 	AllowTestPlans bool
-	UpdatedAt      time.Time
+	// DefaultUpdateMode 是新建发布不指定生效方式时使用的值，见 docs/client-protocol.md。
+	DefaultUpdateMode UpdateMode
+	UpdatedAt         time.Time
 }
 
 type EnvironmentInput struct {
@@ -38,6 +40,7 @@ type EnvironmentInput struct {
 	Description            string
 	StorageConfigurationID string
 	AllowTestPlans         bool
+	DefaultUpdateMode      UpdateMode
 }
 
 func (s EnvironmentStatus) Label() string {

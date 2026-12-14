@@ -46,8 +46,9 @@ type LaunchReport struct {
 	Platform        string
 	RuntimeVersion  string
 	Channel         string
-	UserID          string
-	Events          []LaunchReportEvent
+	// Client 的 SubjectKey() 用于按用户去重，见 docs/client-protocol.md 第 3 节。
+	Client ClientContext
+	Events []LaunchReportEvent
 }
 
 type LaunchReportEvent struct {

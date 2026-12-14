@@ -99,6 +99,7 @@ func TestGetArtifactManifest(t *testing.T) {
 					Name:          "profile",
 					Kind:          domain.ModuleKindFeature,
 					Source:        domain.ArtifactSourceTestPlan,
+					UpdateMode:    domain.UpdateModeImmediate,
 					TestPlanID:    "018f4d7a-0a6c-789b-9c12-36a4dfd9e001",
 					TestPlanName:  "登录改版",
 					BuildRecordID: "018f4d7a-0a6c-789b-9c12-36a4dfd9c001",
@@ -127,7 +128,7 @@ func TestGetArtifactManifest(t *testing.T) {
 	service.manifest.Modules = append(service.manifest.Modules, domain.ArtifactModuleManifest{ID: "module-unsigned", Kind: domain.ModuleKindFeature, Source: domain.ArtifactSourceFull})
 	e := New(config.Config{}, testArtifactDependencies(service))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/artifacts/applications/seaooo/environments/qa/manifest?platform=android&runtimeVersion=1.0.0&userId=1001&channel=beta", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/artifacts/applications/seaooo/environments/qa/manifest?platform=android&runtimeVersion=1.0.0&userId=1001&deviceId=dev-1&appVersion=5.10.0&osVersion=Android+14&channel=beta", nil)
 	addTestArtifactBearer(req)
 	rec := httptest.NewRecorder()
 
@@ -137,6 +138,10 @@ func TestGetArtifactManifest(t *testing.T) {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rec.Code, rec.Body.String())
 	}
 
+	// 没有补丁时 patches 是空数组，不是 null，客户端不用判空。
+	if !strings.Contains(rec.Body.String(), `"patches":[]`) {
+		t.Fatalf("expected empty patches array, got %s", rec.Body.String())
+	}
 	var response artifactManifestResponse
 	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -154,6 +159,9 @@ func TestGetArtifactManifest(t *testing.T) {
 		response.MissingModules[0].Reason != "platform_unavailable" {
 		t.Fatalf("expected runtime echo and build source fields, got %#v", response)
 	}
+	if response.ProtocolVersion != domain.ClientProtocolVersion || response.Modules[0].UpdateMode != "immediate" {
+		t.Fatalf("expected protocol version and update mode, got %d %q", response.ProtocolVersion, response.Modules[0].UpdateMode)
+	}
 	if module := response.Modules[0]; module.Source != "testPlan" || module.TestPlan == nil || module.TestPlan.Name != "登录改版" || module.ReleaseID != "" {
 		t.Fatalf("expected test plan source on module, got %#v", module)
 	}
@@ -169,7 +177,7 @@ func TestGetArtifactManifest(t *testing.T) {
 	if file.SHA256 != "hash" || len(file.Digests) != 2 || file.Digests["sha256"] != "hash" || file.Digests["md5"] != "md5-hash" {
 		t.Fatalf("expected sha256 and digests on manifest file, got %#v", file)
 	}
-	if service.lastManifestInput.UserID != "1001" ||
+	if service.lastManifestInput.Client != (domain.ClientContext{UserID: "1001", DeviceID: "dev-1", AppVersion: "5.10.0", OSVersion: "Android 14"}) ||
 		service.lastManifestInput.Platform != "android" ||
 		service.lastManifestInput.RuntimeVersion != "1.0.0" ||
 		service.lastManifestInput.Channel != "beta" {

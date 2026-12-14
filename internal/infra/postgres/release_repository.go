@@ -145,7 +145,8 @@ func (r *ReleaseRepository) CreateRelease(ctx context.Context, input domain.Rele
 			artifact_url,
 			description,
 			created_by_user_id,
-			channel
+			channel,
+			update_mode
 		) values (
 			$1,
 			$2,
@@ -160,10 +161,15 @@ func (r *ReleaseRepository) CreateRelease(ctx context.Context, input domain.Rele
 			$10,
 			$11,
 			$12,
-			$13
+			$13,
+			coalesce(nullif($14, ''), (select default_update_mode from environments where id = $3))
 		)
-	`, releaseID, moduleID, environment, input.BuildRecordID, input.ReleaseType, input.GrayStrategy, input.GrayPercentage, nil, artifactKey, artifactURL, input.Description, input.CreatedByUserID, input.Channel); err != nil {
+	`, releaseID, moduleID, environment, input.BuildRecordID, input.ReleaseType, input.GrayStrategy, input.GrayPercentage, nil, artifactKey, artifactURL, input.Description, input.CreatedByUserID, input.Channel, string(input.UpdateMode)); err != nil {
 		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, fmt.Errorf("insert release record: %w", err)
+	}
+	// 为新构建排队生成相对最近几次发布构建的差分补丁，由 worker 异步生成，见 docs/client-protocol.md 第 6 节。
+	if err := enqueueArtifactPatchJobs(ctx, tx, releaseID, input.BuildRecordID, moduleID, environment, runtimeVersion); err != nil {
+		return domain.ReleaseRecord{}, domain.ReleaseRoute{}, err
 	}
 
 	// 新发布只替换同一渠道、同一 runtime_version 下的路由，其他渠道和运行时版本的客户端不受影响。
@@ -221,6 +227,9 @@ func (r *ReleaseRepository) CreateRelease(ctx context.Context, input domain.Rele
 	}
 
 	createdDetail := map[string]any{"releaseType": input.ReleaseType, "buildRecordId": input.BuildRecordID, "runtimeVersion": runtimeVersion, "channel": input.Channel}
+	if input.UpdateMode != "" {
+		createdDetail["updateMode"] = input.UpdateMode
+	}
 	if input.ReleaseType == domain.ReleaseTypeGray {
 		createdDetail["grayPercentage"] = input.GrayPercentage
 	}
@@ -683,6 +692,7 @@ func releaseRecordSelectSQL() string {
 			rr.release_type,
 			rr.gray_strategy,
 			rr.gray_percentage,
+			rr.update_mode,
 			rr.expires_at,
 			rr.status,
 			coalesce(health.status, ''),
@@ -772,6 +782,7 @@ func scanReleaseRecord(row releaseRecordRow) (domain.ReleaseRecord, error) {
 		&record.ReleaseType,
 		&record.GrayStrategy,
 		&record.GrayPercentage,
+		&record.UpdateMode,
 		&expiresAt,
 		&record.Status,
 		&record.HealthStatus,

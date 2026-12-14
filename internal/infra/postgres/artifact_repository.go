@@ -60,6 +60,7 @@ func (r *ArtifactRepository) GetArtifactManifestSource(ctx context.Context, inpu
 	// 每个模块按「提测单 > 渠道比例灰度 > 渠道全量 > 默认渠道比例灰度 > 默认渠道全量」取第一个命中的构建，
 	// 规则见 docs/test-plans.md 第 4 节和 docs/channels.md 第 3 节。请求的渠道未注册时 source.Channel 为空，只看默认渠道。
 	// 提测单：userId 是成员、提测单进行中且所在环境开启了提测单，条目构建的运行时版本与请求一致。
+	// 比例灰度按 $6（有 userId 用 userId，否则用 device: 加 deviceId）分桶，见 docs/client-protocol.md 第 3 节。
 	rows, err := r.pool.Query(ctx, `
 		select
 			m.id,
@@ -74,6 +75,7 @@ func (r *ArtifactRepository) GetArtifactManifestSource(ctx context.Context, inpu
 			coalesce(selected.release_type, ''),
 			coalesce(selected.gray_strategy, ''),
 			coalesce(selected.gray_percentage, 0),
+			coalesce(selected.update_mode, ''),
 			coalesce(selected.channel, ''),
 			coalesce(selected.build_record_id::text, ''),
 			exists(
@@ -116,6 +118,7 @@ func (r *ArtifactRepository) GetArtifactManifestSource(ctx context.Context, inpu
 				rr.release_type,
 				rr.gray_strategy,
 				rr.gray_percentage,
+				rr.update_mode,
 				route.channel,
 				rr.build_record_id
 			from release_routes route
@@ -128,12 +131,12 @@ func (r *ArtifactRepository) GetArtifactManifestSource(ctx context.Context, inpu
 				and rr.status = 'active'
 				and (
 					(
-						$3 <> ''
+						$6 <> ''
 						and route.route_type = 'percentage'
 						and rr.release_type = 'gray'
 						and rr.gray_strategy = 'percentage'
 						and rr.gray_percentage > 0
-						and (('x' || substr(md5($3 || ':' || rr.id::text), 1, 7))::bit(28)::int % 100) < rr.gray_percentage
+						and (('x' || substr(md5($6 || ':' || rr.id::text), 1, 7))::bit(28)::int % 100) < rr.gray_percentage
 					)
 					or route.route_type = 'default'
 				)
@@ -145,7 +148,7 @@ func (r *ArtifactRepository) GetArtifactManifestSource(ctx context.Context, inpu
 		) selected on true
 		where m.application_id = $1
 		order by m.sort_order asc, m.created_at asc
-	`, source.Application.ID, environmentID, input.UserID, input.RuntimeVersion, source.Channel)
+	`, source.Application.ID, environmentID, input.Client.UserID, input.RuntimeVersion, source.Channel, input.Client.SubjectKey())
 	if err != nil {
 		return domain.ArtifactManifestSource{}, fmt.Errorf("query artifact manifest modules: %w", err)
 	}
@@ -156,6 +159,7 @@ func (r *ArtifactRepository) GetArtifactManifestSource(ctx context.Context, inpu
 		var module domain.ArtifactModuleReleaseSource
 		var releaseType string
 		var grayStrategy string
+		var updateMode string
 		var planBuildRecordID string
 		if err := rows.Scan(
 			&module.ID,
@@ -170,6 +174,7 @@ func (r *ArtifactRepository) GetArtifactManifestSource(ctx context.Context, inpu
 			&releaseType,
 			&grayStrategy,
 			&module.GrayPercentage,
+			&updateMode,
 			&module.Channel,
 			&module.BuildRecordID,
 			&module.HasRuntimeRoute,
@@ -183,8 +188,10 @@ func (r *ArtifactRepository) GetArtifactManifestSource(ctx context.Context, inpu
 			releaseType = ""
 			grayStrategy = ""
 			module.GrayPercentage = 0
+			updateMode = ""
 			module.Channel = ""
 		}
+		module.UpdateMode = domain.UpdateMode(updateMode)
 		module.ReleaseType = domain.ReleaseType(releaseType)
 		module.GrayStrategy = domain.ReleaseGrayStrategy(grayStrategy)
 		source.Modules = append(source.Modules, module)

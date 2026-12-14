@@ -5,15 +5,15 @@
 本文和另外两份文档的分工：
 
 - [小米 RN 接入指南](xiaomi-rn-integration.md)：部署、存储、runtimeVersion 规则、构建适配器；
-- [客户端需求](xiaomi-rn-client-requirements.md)：客户端要实现的功能（R1–R7）和验收标准；
-- 本文：把 R1–R7 对应到端侧现有的组件，并列出 Forge 侧的待办。
+- [客户端协议 v1](client-protocol.md)：客户端和 Forge 之间的完整协议，客户端按它一次实现；
+- [客户端需求](xiaomi-rn-client-requirements.md)：客户端要实现的功能（R1–R8）和验收标准；
+- 本文：把 R1–R8 对应到端侧现有的组件，并列出 Forge 侧的待办。
 
-范围和需求文档保持一致：第一阶段只改测试包，线上包继续走晴空塔。
+范围和需求文档保持一致：第一阶段只改测试包，线上包继续走晴空塔。协议一次定全（生效方式、签名、差分补丁、启动上报、定向维度参数），线上包以后迁到 Forge 时客户端不用再改协议部分。
 
-后续能力（第一阶段不要求客户端实现）：
+可选能力：
 
 - [发布渠道](channels.md)：内测等单独打包的 App 拉包时带 `channel`。
-- [包签名](artifact-signing.md)：manifest 的模块项带 `signature`，客户端内置公钥后可以校验文件列表是 Forge 签过的，校验步骤见该文第 5.1 节。
 
 ## 1. 现状：晴空塔与客户端的交互
 
@@ -98,7 +98,7 @@ App 运行时：拉包时机触发 → 带本地版本号请求 → 版本号落
 
 ### 3.6 生效策略
 
-Forge 包源下固定为下载完成后**立即重新加载**（R4），不读晴空塔的 `updateType`、`residentMemory`，也不走"静默生效"。
+按模块的 `updateMode`（R4）：`immediate` 下载完成后立即重新加载，`next_launch` 下次冷启动生效。不读晴空塔的 `updateType`、`residentMemory`，生效方式由 Forge 的发布决定，见 [客户端协议](client-protocol.md) 第 4 节。
 
 ### 3.7 文件清理（`FileCleaner`）
 

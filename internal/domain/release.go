@@ -63,8 +63,10 @@ type ReleaseRecord struct {
 	ReleaseType    ReleaseType
 	GrayStrategy   ReleaseGrayStrategy
 	GrayPercentage int
-	ExpiresAt      *time.Time
-	Status         ReleaseStatus
+	// UpdateMode 是客户端拿到这条发布后的生效方式，见 docs/client-protocol.md。
+	UpdateMode UpdateMode
+	ExpiresAt  *time.Time
+	Status     ReleaseStatus
 	// HealthStatus 是最近一次健康判定的结果，没有判定过（策略未开启）时为空，见 docs/release-health.md。
 	HealthStatus ReleaseHealthStatus
 	// Rollout 是比例灰度的放量计划，没有计划时为空。
@@ -116,10 +118,12 @@ type ReleaseRoute struct {
 type ReleaseCreateInput struct {
 	BuildRecordID string
 	// Channel 非空时发布只对该渠道生效，必须是构建所属应用已注册的渠道。
-	Channel         string
-	ReleaseType     ReleaseType
-	GrayStrategy    ReleaseGrayStrategy
-	GrayPercentage  int
+	Channel        string
+	ReleaseType    ReleaseType
+	GrayStrategy   ReleaseGrayStrategy
+	GrayPercentage int
+	// UpdateMode 为空时取环境的默认生效方式。
+	UpdateMode      UpdateMode
 	Description     string
 	CreatedByUserID string
 	// RollbackFromReleaseID 非空表示这次发布是从该全量发布回滚，只记录在操作记录里。

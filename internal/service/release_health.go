@@ -85,13 +85,14 @@ func (s *ReleaseHealthService) RecordLaunchReport(ctx context.Context, report do
 	report.Platform = strings.TrimSpace(report.Platform)
 	report.RuntimeVersion = strings.TrimSpace(report.RuntimeVersion)
 	report.Channel = strings.TrimSpace(report.Channel)
-	report.UserID = strings.TrimSpace(report.UserID)
-	if !domain.IsValidApplicationSlug(report.ApplicationSlug) ||
+	client, ok := report.Client.Normalize()
+	report.Client = client
+	if !ok ||
+		!domain.IsValidApplicationSlug(report.ApplicationSlug) ||
 		report.Environment == "" ||
 		!domain.IsValidPlatform(report.Platform) ||
 		!domain.IsValidRuntimeVersion(report.RuntimeVersion) ||
 		report.Channel != "" && !domain.IsValidReleaseChannelCode(report.Channel) ||
-		len(report.UserID) > 128 ||
 		len(report.Events) == 0 || len(report.Events) > domain.MaxLaunchReportEvents {
 		return 0, domain.ErrInvalidLaunchReport
 	}
@@ -143,11 +144,12 @@ func (s *ReleaseHealthService) RecordLaunchReport(ctx context.Context, report do
 		}
 		aggregate.newEvents++
 		accepted++
-		if report.UserID == "" || s.trackedUsers >= maxTrackedReleaseHealthUsers {
+		subject := report.Client.SubjectKey()
+		if subject == "" || s.trackedUsers >= maxTrackedReleaseHealthUsers {
 			continue
 		}
-		if _, seen := aggregate.users[report.UserID]; !seen {
-			aggregate.users[report.UserID] = struct{}{}
+		if _, seen := aggregate.users[subject]; !seen {
+			aggregate.users[subject] = struct{}{}
 			aggregate.newUsers++
 			s.trackedUsers++
 		}

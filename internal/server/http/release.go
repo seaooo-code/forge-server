@@ -21,6 +21,7 @@ type releaseCreateRequest struct {
 	ReleaseType    string                 `json:"releaseType"`
 	GrayStrategy   string                 `json:"grayStrategy"`
 	GrayPercentage int                    `json:"grayPercentage"`
+	UpdateMode     string                 `json:"updateMode"`
 	Description    string                 `json:"description"`
 	Rollout        *releaseRolloutRequest `json:"rollout"`
 }
@@ -102,6 +103,7 @@ type releaseRecordResponse struct {
 	RuntimeVersion  string               `json:"runtimeVersion"`
 	GrayStrategy    string               `json:"grayStrategy"`
 	GrayPercentage  int                  `json:"grayPercentage"`
+	UpdateMode      string               `json:"updateMode"`
 	ExpiresAt       string               `json:"expiresAt"`
 	Status          string               `json:"status"`
 	HealthStatus    string               `json:"healthStatus"`
@@ -213,6 +215,7 @@ func (h releaseHandler) create(c echo.Context) error {
 		ReleaseType:     domain.ReleaseType(request.ReleaseType),
 		GrayStrategy:    domain.ReleaseGrayStrategy(request.GrayStrategy),
 		GrayPercentage:  request.GrayPercentage,
+		UpdateMode:      domain.UpdateMode(request.UpdateMode),
 		Description:     request.Description,
 		CreatedByUserID: createdByUserID,
 	}
@@ -522,6 +525,7 @@ func newReleaseRecordResponse(record domain.ReleaseRecord) releaseRecordResponse
 		RuntimeVersion:  record.RuntimeVersion,
 		GrayStrategy:    string(record.GrayStrategy),
 		GrayPercentage:  record.GrayPercentage,
+		UpdateMode:      string(record.UpdateMode),
 		ExpiresAt:       formatOptionalTime(record.ExpiresAt),
 		Status:          string(record.Status),
 		HealthStatus:    string(record.HealthStatus),

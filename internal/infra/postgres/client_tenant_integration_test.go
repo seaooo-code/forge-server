@@ -34,7 +34,7 @@ func TestIntegrationClientRequestsStayInTokenTenant(t *testing.T) {
 			Environment:     sharedCode,
 			Platform:        domain.PlatformAndroid,
 			RuntimeVersion:  "rt-1",
-			UserID:          "1001",
+			Client:          domain.ClientContext{UserID: "1001"},
 		}
 	}
 

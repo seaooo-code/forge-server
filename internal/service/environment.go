@@ -70,9 +70,13 @@ func validateEnvironmentInput(input domain.EnvironmentInput) (domain.Environment
 		Description:            strings.TrimSpace(input.Description),
 		StorageConfigurationID: strings.TrimSpace(input.StorageConfigurationID),
 		AllowTestPlans:         input.AllowTestPlans,
+		DefaultUpdateMode:      input.DefaultUpdateMode,
 	}
 	if normalized.Status == "" {
 		normalized.Status = domain.EnvironmentStatusHealthy
+	}
+	if normalized.DefaultUpdateMode == "" {
+		normalized.DefaultUpdateMode = domain.UpdateModeNextLaunch
 	}
 
 	if normalized.Code == "" ||
@@ -80,6 +84,7 @@ func validateEnvironmentInput(input domain.EnvironmentInput) (domain.Environment
 		normalized.StorageConfigurationID == "" ||
 		!isValidEnvironmentCode(normalized.Code) ||
 		!domain.IsValidEnvironmentStatus(normalized.Status) ||
+		!domain.IsValidUpdateMode(normalized.DefaultUpdateMode) ||
 		!isValidEnvironmentTone(normalized.Tone) {
 		return domain.EnvironmentInput{}, domain.ErrInvalidEnvironmentInput
 	}

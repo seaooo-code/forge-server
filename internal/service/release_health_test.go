@@ -108,7 +108,7 @@ const (
 )
 
 func newHealthReport(userID string, events ...domain.LaunchReportEvent) domain.LaunchReport {
-	return domain.LaunchReport{ApplicationSlug: "forge-demo", Environment: "test", Platform: "android", RuntimeVersion: "rt-1", Channel: "beta", UserID: userID, Events: events}
+	return domain.LaunchReport{ApplicationSlug: "forge-demo", Environment: "test", Platform: "android", RuntimeVersion: "rt-1", Channel: "beta", Client: domain.ClientContext{UserID: userID}, Events: events}
 }
 
 // 同一个桶里同一个用户只计一次；没有 userId 的事件只计事件数；格式不对、过期的事件跳过；写库后再上报不会重复计数。
@@ -260,5 +260,34 @@ func TestReleaseHealthAutoStopSurvivesNotificationFailure(t *testing.T) {
 	deactivator.inputs = nil
 	if err := service.evaluateTarget(context.Background(), gray); err == nil || len(deactivator.inputs) != 0 {
 		t.Fatalf("expected real event errors to stop evaluation, got err=%v inputs=%d", err, len(deactivator.inputs))
+	}
+}
+
+// 没有 userId 时按 deviceId 计用户数和去重，见 docs/client-protocol.md 第 3 节。
+func TestReleaseHealthServiceCountsDevicesWithoutUserID(t *testing.T) {
+	repository := &fakeReleaseHealthRepository{}
+	service := NewReleaseHealthService(repository, nil, nil)
+	now := time.Date(2026, 11, 24, 8, 3, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	ctx := context.Background()
+	launched := domain.LaunchReportEvent{ModuleID: "claw", BuildRecordID: healthBuildID, ReleaseID: healthReleaseID, Outcome: domain.LaunchOutcomeLaunched, OccurredAt: now}
+	report := func(deviceID string) domain.LaunchReport {
+		report := newHealthReport("", launched)
+		report.Client.DeviceID = deviceID
+		return report
+	}
+	for _, deviceID := range []string{"d1", "d1", "d2"} {
+		if _, err := service.RecordLaunchReport(ctx, report(deviceID)); err != nil {
+			t.Fatalf("report %s: %v", deviceID, err)
+		}
+	}
+	if err := service.Flush(ctx); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if got := repository.increments[0][0]; got.Users != 2 || got.Events != 3 {
+		t.Fatalf("expected 2 devices and 3 events, got %+v", got)
+	}
+	if _, err := service.RecordLaunchReport(ctx, report(strings.Repeat("d", domain.MaxClientDeviceIDLength+1))); !errors.Is(err, domain.ErrInvalidLaunchReport) {
+		t.Fatalf("expected invalid report for oversized deviceId, got %v", err)
 	}
 }

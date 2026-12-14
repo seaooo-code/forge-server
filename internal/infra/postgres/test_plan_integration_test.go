@@ -120,7 +120,7 @@ func (f *testPlanFixture) manifestBuild(t *testing.T, userID string, runtimeVers
 		Environment:     f.environment,
 		Platform:        domain.PlatformAndroid,
 		RuntimeVersion:  runtimeVersion,
-		UserID:          userID,
+		Client:          domain.ClientContext{UserID: userID},
 	})
 	if err != nil {
 		t.Fatalf("manifest source: %v", err)
