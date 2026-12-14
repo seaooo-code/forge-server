@@ -47,7 +47,15 @@ type Dependencies struct {
 	NotificationService        NotificationService
 	StorageService             StorageService
 	TestPlanService            TestPlanService
+	AuditService               AuditService
 	Postgres                   *pgxpool.Pool
+}
+
+// AuditService 记录和查询审计日志，实现见 service.AuditService。
+type AuditService interface {
+	Record(ctx context.Context, log domain.AuditLog)
+	ListAuditLogs(ctx context.Context, filters domain.AuditLogFilters) ([]domain.AuditLog, int, error)
+	GetAuditLog(ctx context.Context, id int64) (domain.AuditLog, error)
 }
 
 type ApplicationService interface {
@@ -238,7 +246,7 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 			"status": "ok",
 		})
 	})
-	registerFeishuAuthRoutes(api, deps.FeishuAuthService, deps.TenantService)
+	registerFeishuAuthRoutes(api, deps.FeishuAuthService, deps.TenantService, deps.AuditService)
 	registerSetupRoutes(api, deps.TenantService)
 	registerArtifactRoutes(api, deps.ArtifactService, deps.ArtifactAccessTokenService, deps.FeishuAuthService)
 	registerLaunchReportRoutes(api, deps.ReleaseHealthService, deps.ArtifactAccessTokenService)
@@ -248,6 +256,8 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 	if deps.FeishuAuthService != nil {
 		protectedAPI.Use(requireConsoleSession(deps.FeishuAuthService))
 	}
+	// 必须在注册路由之前挂上：Echo 的分组中间件只作用于之后注册的路由。
+	protectedAPI.Use(auditWrites(deps.AuditService))
 	registerEnumRoutes(protectedAPI)
 	registerArtifactAccessTokenRoutes(protectedAPI, deps.ArtifactAccessTokenService, deps.AuthorizationService)
 	registerApplicationRoutes(protectedAPI, deps.ApplicationService, deps.AuthorizationService)
@@ -269,6 +279,7 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 	registerArtifactPullStatsRoutes(protectedAPI, deps.ArtifactPullStatsService)
 	registerStorageRoutes(protectedAPI, deps.StorageService, deps.AuthorizationService)
 	registerTestPlanRoutes(protectedAPI, deps.TestPlanService, deps.AuthorizationService)
+	registerAuditRoutes(protectedAPI, deps.AuditService, deps.AuthorizationService)
 
 	return e
 }

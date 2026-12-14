@@ -242,3 +242,30 @@ func TestAuthorizationServiceBuildAdapterActions(t *testing.T) {
 		})
 	}
 }
+
+// 审计日志只有超级管理员、租户管理员和审计员能看；审计员没有其他权限。
+func TestAuthorizationServiceAuditView(t *testing.T) {
+	tests := []struct {
+		name    string
+		roles   []domain.Role
+		appRole domain.ApplicationMemberRole
+		action  domain.AuthorizationAction
+		wantErr error
+	}{
+		{name: "super admin can view audit logs", roles: []domain.Role{domain.RoleSuperAdmin}, action: domain.ActionAuditView},
+		{name: "tenant admin can view audit logs", roles: []domain.Role{domain.RoleTenantAdmin}, action: domain.ActionAuditView},
+		{name: "auditor can view audit logs", roles: []domain.Role{domain.RoleAuditor}, action: domain.ActionAuditView},
+		{name: "auditor cannot manage adapters", roles: []domain.Role{domain.RoleAuditor}, action: domain.ActionBuildAdapterManage, wantErr: domain.ErrForbidden},
+		{name: "release admin cannot view audit logs", roles: []domain.Role{domain.RoleReleaseAdmin}, action: domain.ActionAuditView, wantErr: domain.ErrForbidden},
+		{name: "owner cannot view audit logs", appRole: domain.ApplicationMemberRoleOwner, action: domain.ActionAuditView, wantErr: domain.ErrForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := NewAuthorizationService(&fakeAuthorizationRepository{appRole: tt.appRole, globalRoles: tt.roles})
+			err := service.Authorize(context.Background(), "ou-user-1", tt.action, domain.AuthorizationResource{})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("expected %v, got %v", tt.wantErr, err)
+			}
+		})
+	}
+}

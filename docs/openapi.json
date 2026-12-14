@@ -1379,6 +1379,136 @@
         ],
         "type": "object"
       },
+      "AuditLog": {
+        "properties": {
+          "action": {
+            "description": "What was done, for example storage.update, release.create, auth.login, auth.switch_tenant. Unregistered write routes are recorded as \"\u003cmethod\u003e \u003croute\u003e\".",
+            "type": "string"
+          },
+          "actorName": {
+            "description": "User name at the time of the request.",
+            "type": "string"
+          },
+          "actorUserId": {
+            "description": "Console user who made the request.",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Time of the request.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Audit log id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ip": {
+            "description": "Client IP as seen through the proxy (X-Forwarded-For).",
+            "type": "string"
+          },
+          "method": {
+            "description": "HTTP method.",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "description": "Path parameter value.",
+              "type": "string"
+            },
+            "description": "Path parameters of the request, for example {\"id\": \"...\"}.",
+            "type": "object"
+          },
+          "path": {
+            "description": "Request path.",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": true,
+            "description": "Request body as submitted, with secret fields replaced by ******. Empty strings are kept to show a secret was left unchanged. {\"_truncated\": true, \"bytes\": n} when the body exceeded 16 KiB; null when there was no JSON body.",
+            "nullable": true,
+            "type": "object"
+          },
+          "requestId": {
+            "description": "X-Request-Id of the request, for matching server logs.",
+            "type": "string"
+          },
+          "resourceId": {
+            "description": "Id, slug or code of the resource; empty when unknown, for example a failed create.",
+            "type": "string"
+          },
+          "resourceType": {
+            "description": "Type of the resource, for example application, storage, release. Sub-resources of an application (members, channels, notification channels, signing, health policies) are recorded as application.",
+            "type": "string"
+          },
+          "route": {
+            "description": "Route template without /api/v1, for example /storage/configurations/:id.",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP status code of the response.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "success": {
+            "description": "Whether status is below 400. Failed attempts, such as permission denied, are recorded too.",
+            "type": "boolean"
+          },
+          "userAgent": {
+            "description": "User agent.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "actorUserId",
+          "actorName",
+          "action",
+          "resourceType",
+          "resourceId",
+          "method",
+          "path",
+          "route",
+          "params",
+          "request",
+          "status",
+          "success",
+          "requestId",
+          "ip",
+          "userAgent",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "AuditLogDetailResponse": {
+        "properties": {
+          "log": {
+            "$ref": "#/components/schemas/AuditLog"
+          }
+        },
+        "required": [
+          "log"
+        ],
+        "type": "object"
+      },
+      "AuditLogsResponse": {
+        "properties": {
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/AuditLog"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "logs",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "AuthSessionResponse": {
         "properties": {
           "activeTenant": {
@@ -5936,6 +6066,10 @@
           "canManageTestPlans": {
             "description": "Whether current user can manage test plans of every application.",
             "type": "boolean"
+          },
+          "canViewAuditLogs": {
+            "description": "Whether current user can view the audit logs of the current tenant (SuperAdmin, TenantAdmin, Auditor).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5950,7 +6084,8 @@
           "canManageAccessTokens",
           "canManageBuildAdapters",
           "canManageTenants",
-          "canManageTestPlans"
+          "canManageTestPlans",
+          "canViewAuditLogs"
         ],
         "type": "object"
       },
@@ -9804,6 +9939,213 @@
         "summary": "Download a single build artifact file",
         "tags": [
           "Artifacts"
+        ]
+      }
+    },
+    "/api/v1/audit-logs": {
+      "get": {
+        "operationId": "listAuditLogs",
+        "parameters": [
+          {
+            "description": "Filter by action.",
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "Action.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by resource type.",
+            "in": "query",
+            "name": "resourceType",
+            "schema": {
+              "description": "Resource type.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by resource id; combine with resourceType.",
+            "in": "query",
+            "name": "resourceId",
+            "schema": {
+              "description": "Resource id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by user.",
+            "in": "query",
+            "name": "actorUserId",
+            "schema": {
+              "description": "User id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "success: status below 400; failure: 400 and above.",
+            "in": "query",
+            "name": "result",
+            "schema": {
+              "description": "Result filter.",
+              "enum": [
+                "",
+                "success",
+                "failure"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "One-based page number. Defaults to 1.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "description": "Page number.",
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows per page, from 1 to 100. Defaults to 20.",
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "description": "Page size.",
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogsResponse"
+                }
+              }
+            },
+            "description": "Latest first. Retained for 365 days."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"invalid audit log filter\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only SuperAdmin, TenantAdmin and Auditor can view audit logs (audit:view)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "List audit logs of the current tenant",
+        "tags": [
+          "Audit"
+        ]
+      }
+    },
+    "/api/v1/audit-logs/{id}": {
+      "get": {
+        "operationId": "getAuditLog",
+        "parameters": [
+          {
+            "description": "Audit log id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Audit log id.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogDetailResponse"
+                }
+              }
+            },
+            "description": "Audit log."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only SuperAdmin, TenantAdmin and Auditor can view audit logs (audit:view)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"audit log not found\"; logs of other tenants are not found either."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Get an audit log",
+        "tags": [
+          "Audit"
         ]
       }
     },
@@ -17402,6 +17744,10 @@
     {
       "description": "RN JS bundle build record management.",
       "name": "Builds"
+    },
+    {
+      "description": "Audit logs of console write operations, logins and tenant switches.",
+      "name": "Audit"
     },
     {
       "description": "Platform managed build adapters: reusable Dockerfile templates, helper files and parameter definitions.",

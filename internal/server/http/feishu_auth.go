@@ -26,6 +26,7 @@ const (
 type feishuAuthHandler struct {
 	service FeishuAuthService
 	tenants TenantService
+	audit   AuditService
 }
 
 type authSessionResponse struct {
@@ -67,8 +68,8 @@ type switchTenantRequest struct {
 	TenantID string `json:"tenantId"`
 }
 
-func registerFeishuAuthRoutes(group *echo.Group, service FeishuAuthService, tenants TenantService) {
-	handler := feishuAuthHandler{service: service, tenants: tenants}
+func registerFeishuAuthRoutes(group *echo.Group, service FeishuAuthService, tenants TenantService, audit AuditService) {
+	handler := feishuAuthHandler{service: service, tenants: tenants, audit: audit}
 
 	group.GET("/auth/tenants", handler.loginTenants)
 	group.GET("/auth/feishu/authorize", handler.authorize)
@@ -170,6 +171,7 @@ func (h feishuAuthHandler) callback(c echo.Context) error {
 	}
 
 	setFeishuSessionCookie(c, result)
+	recordAuthAudit(c, h.audit, domain.AuditActionLogin, result, http.StatusOK)
 	return c.JSON(http.StatusOK, newAuthSessionResponse(result))
 }
 
@@ -207,8 +209,13 @@ func (h feishuAuthHandler) logout(c echo.Context) error {
 	}
 
 	if sessionToken, ok := feishuSessionToken(c); ok {
+		// 先读出会话，退出后就不知道是谁了。会话已失效时不记录。
+		session, sessionErr := h.service.GetSession(c.Request().Context(), sessionToken)
 		if err := h.service.Logout(c.Request().Context(), sessionToken); err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+		}
+		if sessionErr == nil {
+			recordAuthAudit(c, h.audit, domain.AuditActionLogout, session, http.StatusNoContent)
 		}
 	}
 	clearFeishuSessionCookie(c)
@@ -239,6 +246,8 @@ func (h feishuAuthHandler) switchTenant(c echo.Context) error {
 		}
 		return consoleSessionErrorResponse(c, err)
 	}
+	// 记在切换后的租户里：这个租户的管理员能看到谁进入了自己的租户。
+	recordAuthAudit(c, h.audit, domain.AuditActionSwitchTenant, result, http.StatusOK)
 	return c.JSON(http.StatusOK, newAuthSessionResponse(result))
 }
 

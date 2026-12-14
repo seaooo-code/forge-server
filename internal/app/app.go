@@ -37,9 +37,11 @@ type App struct {
 	notifications *service.NotificationService
 	// releaseRollouts 在后台按健康判定推进分阶段放量，见 docs/release-rollouts.md。
 	releaseRollouts *service.ReleaseRolloutService
-	server          *echo.Echo
-	postgres        *pgxpool.Pool
-	otel            otelinfra.ShutdownFunc
+	// audit 记录控制台写操作，并在后台清理过期的审计日志，见 docs/audit-logs.md。
+	audit    *service.AuditService
+	server   *echo.Echo
+	postgres *pgxpool.Pool
+	otel     otelinfra.ShutdownFunc
 }
 
 const buildLogCleanupInterval = time.Hour
@@ -111,6 +113,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	artifactAccessTokenService := service.NewArtifactAccessTokenService(artifactAccessTokenRepository)
 	releaseRepository := postgres.NewReleaseRepository(postgresPool)
 	releaseService := service.NewReleaseService(releaseRepository)
+	auditService := service.NewAuditService(postgres.NewAuditRepository(postgresPool), logger)
 	releaseHealthService := service.NewReleaseHealthService(postgres.NewReleaseHealthRepository(postgresPool), releaseRepository, logger)
 	testPlanService := service.NewTestPlanService(postgres.NewTestPlanRepository(postgresPool))
 	storageRepository := postgres.NewStorageRepository(postgresPool, secrets)
@@ -173,6 +176,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		NotificationService:        notificationService,
 		ArtifactSigningService:     service.NewArtifactSigningService(postgres.NewSigningKeyRepository(postgresPool), secrets),
 		ReleaseHealthService:       releaseHealthService,
+		AuditService:               auditService,
 		ArtifactPullStatsService:   pullStatsService,
 		StorageService:             storageService,
 		TestPlanService:            testPlanService,
@@ -187,6 +191,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		releaseHealth:   releaseHealthService,
 		notifications:   notificationService,
 		releaseRollouts: service.NewReleaseRolloutService(releaseRepository, releaseHealthService, logger),
+		audit:           auditService,
 		server:          server,
 		postgres:        postgresPool,
 		otel:            otelShutdown,
@@ -235,6 +240,9 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	if a.releaseRollouts != nil {
 		go a.releaseRollouts.Run(backgroundCtx)
+	}
+	if a.audit != nil {
+		go a.audit.Run(backgroundCtx)
 	}
 	if a.notifications != nil {
 		go a.notifications.Run(backgroundCtx)

@@ -22,6 +22,7 @@ func openAPIDocument() *openapi3.T {
 	addReleaseChannelsOpenAPI(doc)
 	addArtifactSigningOpenAPI(doc)
 	addReleaseHealthOpenAPI(doc)
+	addAuditOpenAPI(doc)
 	return doc
 }
 
@@ -63,6 +64,10 @@ func baseOpenAPIDocument() *openapi3.T {
 			{
 				Name:        "Builds",
 				Description: "RN JS bundle build record management.",
+			},
+			{
+				Name:        "Audit",
+				Description: "Audit logs of console write operations, logins and tenant switches.",
 			},
 			{
 				Name:        "BuildAdapters",
@@ -3094,6 +3099,7 @@ func globalCapabilitiesSchema() *openapi3.Schema {
 		"canManageBuildAdapters",
 		"canManageTenants",
 		"canManageTestPlans",
+		"canViewAuditLogs",
 	).
 		WithProperty("canCreateApplication", boolSchema("Whether current user can create applications.")).
 		WithProperty("canManageApplications", boolSchema("Whether current user can manage applications globally.")).
@@ -3106,7 +3112,8 @@ func globalCapabilitiesSchema() *openapi3.Schema {
 		WithProperty("canManageAccessTokens", boolSchema("Whether current user can manage artifact access tokens.")).
 		WithProperty("canManageBuildAdapters", boolSchema("Whether current user can create, edit, disable and enable build adapters.")).
 		WithProperty("canManageTenants", boolSchema("Whether current user can manage tenants and switch into them (SuperAdmin only).")).
-		WithProperty("canManageTestPlans", boolSchema("Whether current user can manage test plans of every application."))
+		WithProperty("canManageTestPlans", boolSchema("Whether current user can manage test plans of every application.")).
+		WithProperty("canViewAuditLogs", boolSchema("Whether current user can view the audit logs of the current tenant (SuperAdmin, TenantAdmin, Auditor)."))
 }
 
 func tenantSummarySchema() *openapi3.Schema {

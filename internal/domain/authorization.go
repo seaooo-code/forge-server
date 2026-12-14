@@ -46,6 +46,8 @@ const (
 	// ActionTestPlanManage 表示新建、编辑、关闭提测单，增删条目和任意成员。授予应用的 Owner、Developer、QA
 	// 和 TenantAdmin、SuperAdmin。用自己的测试账号加入、退出提测单不需要这个权限。
 	ActionTestPlanManage AuthorizationAction = "test_plan:manage"
+	// ActionAuditView 表示查看当前租户的审计日志，授予 SuperAdmin、TenantAdmin 和 Auditor，见 docs/audit-logs.md。
+	ActionAuditView AuthorizationAction = "audit:view"
 )
 
 type AuthorizationResource struct {
@@ -70,6 +72,7 @@ type TenantCapabilities struct {
 	CanManageBuildAdapters bool `json:"canManageBuildAdapters"`
 	CanManageTenants       bool `json:"canManageTenants"`
 	CanManageTestPlans     bool `json:"canManageTestPlans"`
+	CanViewAuditLogs       bool `json:"canViewAuditLogs"`
 }
 
 type ApplicationCapabilities struct {
@@ -108,6 +111,7 @@ func TenantCapabilitiesForRoles(roles []Role) TenantCapabilities {
 				CanManageBuildAdapters: true,
 				CanManageTenants:       true,
 				CanManageTestPlans:     true,
+				CanViewAuditLogs:       true,
 			}
 		case RoleTenantAdmin:
 			capabilities.CanCreateApplication = true
@@ -120,6 +124,9 @@ func TenantCapabilitiesForRoles(roles []Role) TenantCapabilities {
 			capabilities.CanManageAccessTokens = true
 			capabilities.CanManageBuildAdapters = true
 			capabilities.CanManageTestPlans = true
+			capabilities.CanViewAuditLogs = true
+		case RoleAuditor:
+			capabilities.CanViewAuditLogs = true
 		case RoleReleaseAdmin:
 			capabilities.CanCreateBuild = true
 			capabilities.CanCreateRelease = true

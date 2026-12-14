@@ -164,7 +164,12 @@ func globalActionAllowed(roles []domain.Role, action domain.AuthorizationAction)
 				domain.ActionAccessTokenManage,
 				domain.ActionBuildAdapterManage,
 				domain.ActionBuildAdapterUse,
-				domain.ActionTestPlanManage:
+				domain.ActionTestPlanManage,
+				domain.ActionAuditView:
+				return true
+			}
+		case domain.RoleAuditor:
+			if action == domain.ActionAuditView {
 				return true
 			}
 		case domain.RoleReleaseAdmin:
