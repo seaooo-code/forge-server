@@ -107,3 +107,59 @@ func TestIntegrationRunMigrationsUpgradesExistingDatabase(t *testing.T) {
 func mapFS(name string, content []byte) fstest.MapFS {
 	return fstest.MapFS{name: {Data: content}}
 }
+
+// 000020 把 user_roles、application_members 转进 platform_admins 和 role_bindings，然后删除旧表。
+func TestIntegrationRoleMigrationConvertsOldTables(t *testing.T) {
+	pool := newScratchDatabasePool(t)
+	ctx := context.Background()
+
+	entries, err := os.ReadDir("../../../migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := fstest.MapFS{}
+	for _, entry := range entries {
+		if entry.Name() >= "000020" {
+			continue
+		}
+		data, err := os.ReadFile("../../../migrations/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	if err := runMigrations(ctx, pool, before, integrationSecrets(t)); err != nil {
+		t.Fatalf("migrate to 000019: %v", err)
+	}
+	for _, statement := range []string{
+		`insert into tenants (id, name, status, sort_order) values ('t1', 't', 'active', 1)`,
+		`insert into users (id, tenant_id, name) values ('u-super', 't1', 's'), ('u-admin', 't1', 'a'), ('u-dev', 't1', 'd')`,
+		`insert into user_roles (user_id, role) values ('u-super', 'SuperAdmin'), ('u-super', 'TenantAdmin'), ('u-admin', 'ReleaseAdmin')`,
+		`insert into applications (id, tenant_id, slug, name, status, platform, owner_user_id, description, sort_order) values ('app-1', 't1', 'app-1', 'a', 'running', 'rn', 'u-admin', '', 1)`,
+		`insert into application_members (application_id, user_id, role, sort_order) values ('app-1', 'u-admin', 'Owner', 10), ('app-1', 'u-dev', 'Developer', 20)`,
+		`insert into storage_configurations (id, tenant_id, name, adapter, bucket, endpoint, region, owner_user_id, access_key_id, secret_access_key_encrypted, status, sort_order) values ('s1', 't1', 's', 'S3', 'b', 'http://s3', 'r', 'u-admin', 'k', '', 'healthy', 1)`,
+		`insert into environments (id, tenant_id, code, name, status, tone, description, storage_configuration_id, sort_order) values ('e1', 't1', 'prod', 'p', 'healthy', 'blue', '', 's1', 1)`,
+	} {
+		if _, err := pool.Exec(ctx, statement); err != nil {
+			t.Fatalf("seed: %v\n%s", err, statement)
+		}
+	}
+
+	if err := RunMigrations(ctx, pool, "../../../migrations", integrationSecrets(t)); err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	var admins, tenantBindings, appBindings int
+	var protected bool
+	var oldTables int
+	if err := pool.QueryRow(ctx, `select
+		(select count(*) from platform_admins where user_id = 'u-super'),
+		(select count(*) from role_bindings where application_id is null and source = 'migration'),
+		(select count(*) from role_bindings where application_id = 'app-1'),
+		(select protected from environments where id = 'e1'),
+		(select count(*) from information_schema.tables where table_name in ('user_roles', 'application_members'))`).Scan(&admins, &tenantBindings, &appBindings, &protected, &oldTables); err != nil {
+		t.Fatal(err)
+	}
+	if admins != 1 || tenantBindings != 2 || appBindings != 2 || !protected || oldTables != 0 {
+		t.Fatalf("unexpected conversion admins=%d tenant=%d app=%d protected=%v oldTables=%d", admins, tenantBindings, appBindings, protected, oldTables)
+	}
+}

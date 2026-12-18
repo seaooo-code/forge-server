@@ -23,6 +23,7 @@ func openAPIDocument() *openapi3.T {
 	addArtifactSigningOpenAPI(doc)
 	addReleaseHealthOpenAPI(doc)
 	addAuditOpenAPI(doc)
+	addRolesOpenAPI(doc)
 	return doc
 }
 
@@ -280,54 +281,6 @@ func baseOpenAPIDocument() *openapi3.T {
 						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
 					))
 					op.Parameters = applicationSlugParameters()
-					return op
-				}(),
-			}),
-			openapi3.WithPath("/api/v1/applications/{slug}/members", &openapi3.PathItem{
-				Get: func() *openapi3.Operation {
-					op := operation("listApplicationMembers", "List application members", []string{"Applications"}, responses(
-						response(http.StatusOK, "Application members.", schemaRef("ApplicationMembersResponse")),
-						response(http.StatusNotFound, "Application not found.", schemaRef("ErrorResponse")),
-						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
-					))
-					op.Parameters = applicationSlugParameters()
-					return op
-				}(),
-				Post: func() *openapi3.Operation {
-					op := operation("upsertApplicationMember", "Add or update application member", []string{"Applications"}, responses(
-						response(http.StatusOK, "Application member was added or updated.", schemaRef("ApplicationMember")),
-						response(http.StatusBadRequest, "Invalid member request.", schemaRef("ErrorResponse")),
-						response(http.StatusForbidden, "Current user cannot manage application members.", schemaRef("ErrorResponse")),
-						response(http.StatusNotFound, "Application not found.", schemaRef("ErrorResponse")),
-						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
-					))
-					op.Parameters = applicationSlugParameters()
-					op.RequestBody = requestBody("Application member payload.", schemaRef("ApplicationMemberRequest"))
-					return op
-				}(),
-			}),
-			openapi3.WithPath("/api/v1/applications/{slug}/members/{userId}", &openapi3.PathItem{
-				Patch: func() *openapi3.Operation {
-					op := operation("updateApplicationMember", "Update application member role", []string{"Applications"}, responses(
-						response(http.StatusOK, "Application member was updated.", schemaRef("ApplicationMember")),
-						response(http.StatusBadRequest, "Invalid member request.", schemaRef("ErrorResponse")),
-						response(http.StatusForbidden, "Current user cannot manage application members.", schemaRef("ErrorResponse")),
-						response(http.StatusNotFound, "Application member or application not found.", schemaRef("ErrorResponse")),
-						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
-					))
-					op.Parameters = append(applicationSlugParameters(), applicationMemberUserIDParameter())
-					op.RequestBody = requestBody("Application member role payload.", schemaRef("ApplicationMemberRoleUpdateRequest"))
-					return op
-				}(),
-				Delete: func() *openapi3.Operation {
-					op := operation("deleteApplicationMember", "Remove application member", []string{"Applications"}, responses(
-						responseNoBody(http.StatusNoContent, "Application member was removed."),
-						response(http.StatusBadRequest, "Invalid member request or application last owner.", schemaRef("ErrorResponse")),
-						response(http.StatusForbidden, "Current user cannot manage application members.", schemaRef("ErrorResponse")),
-						response(http.StatusNotFound, "Application member or application not found.", schemaRef("ErrorResponse")),
-						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
-					))
-					op.Parameters = append(applicationSlugParameters(), applicationMemberUserIDParameter())
 					return op
 				}(),
 			}),
@@ -1351,9 +1304,6 @@ func baseOpenAPIDocument() *openapi3.T {
 				"ApplicationMetric":                     schemaValue(applicationMetricSchema()),
 				"ApplicationEnvironment":                schemaValue(applicationEnvironmentSchema()),
 				"ApplicationModule":                     schemaValue(applicationModuleSchema()),
-				"ApplicationMember":                     schemaValue(applicationMemberSchema()),
-				"ApplicationMembersResponse":            schemaValue(applicationMembersResponseSchema()),
-				"ApplicationCapabilities":               schemaValue(applicationCapabilitiesSchema()),
 				"ApplicationClientIntegration":          schemaValue(applicationClientIntegrationSchema()),
 				"ApplicationClientIntegrationEndpoint":  schemaValue(applicationClientIntegrationEndpointSchema()),
 				"ApplicationClientIntegrationField":     schemaValue(applicationClientIntegrationFieldSchema()),
@@ -1364,8 +1314,6 @@ func baseOpenAPIDocument() *openapi3.T {
 				"ApplicationUpdateRequest":              schemaValue(applicationRequestSchema(false)),
 				"ApplicationStatusUpdateRequest":        schemaValue(applicationStatusUpdateRequestSchema()),
 				"ApplicationEnvironmentRequest":         schemaValue(applicationEnvironmentRequestSchema()),
-				"ApplicationMemberRequest":              schemaValue(applicationMemberRequestSchema()),
-				"ApplicationMemberRoleUpdateRequest":    schemaValue(applicationMemberRoleUpdateRequestSchema()),
 				"ApplicationDeleteCheck":                schemaValue(applicationDeleteCheckSchema()),
 				"ApplicationDeleteDependency":           schemaValue(applicationDeleteDependencySchema()),
 				"Module":                                schemaValue(moduleSchema()),
@@ -1473,7 +1421,6 @@ func baseOpenAPIDocument() *openapi3.T {
 				"StorageConfigurationTestRequest":        schemaValue(storageConfigurationTestRequestSchema()),
 				"StorageConfigurationTestResponse":       schemaValue(storageConfigurationTestResponseSchema()),
 				"StorageConfigurationTestFailedResponse": schemaValue(objectSchema("error").WithProperty("error", stringSchema("Error message.")).WithProperty("detail", stringSchema("Human readable failure reason, e.g. HTTP status and S3 error code. Never contains credentials."))),
-				"TenantCapabilities":                     schemaValue(globalCapabilitiesSchema()),
 				"AuthSessionResponse":                    schemaValue(authSessionResponseSchema()),
 				"TenantSummary":                          schemaValue(tenantSummarySchema()),
 				"LoginTenantsResponse":                   schemaValue(loginTenantsResponseSchema()),
@@ -1684,6 +1631,7 @@ func environmentSchema() *openapi3.Schema {
 		"storageConfigurationName",
 		"allowTestPlans",
 		"defaultUpdateMode",
+		"protected",
 		"updatedAt",
 	).
 		WithProperty("id", stringSchema("Environment id.")).
@@ -1695,6 +1643,7 @@ func environmentSchema() *openapi3.Schema {
 		WithProperty("storageConfigurationName", stringSchema("Linked storage configuration display name.")).
 		WithProperty("allowTestPlans", boolSchema("Whether test plans in this environment take effect in client manifest resolution. Defaults to false.")).
 		WithProperty("defaultUpdateMode", enumStringSchema("Update mode of new releases that do not specify one. See docs/client-protocol.md.", string(domain.UpdateModeNextLaunch), string(domain.UpdateModeImmediate))).
+		WithProperty("protected", boolSchema("Whether releasing, deactivating and rolling back in this environment also requires release:protected. See docs/permissions.md.")).
 		WithProperty("updatedAt", dateTimeSchema("Last update time."))
 }
 
@@ -1707,7 +1656,8 @@ func environmentCreateRequestSchema() *openapi3.Schema {
 		WithProperty("description", stringSchema("Environment description.")).
 		WithProperty("storageConfigurationId", stringSchema("Linked storage configuration id.")).
 		WithProperty("allowTestPlans", boolSchema("Whether test plans in this environment take effect in client manifest resolution. Defaults to false.")).
-		WithProperty("defaultUpdateMode", enumStringSchema("Update mode of new releases that do not specify one. Defaults to next_launch.", "", string(domain.UpdateModeNextLaunch), string(domain.UpdateModeImmediate)))
+		WithProperty("defaultUpdateMode", enumStringSchema("Update mode of new releases that do not specify one. Defaults to next_launch.", "", string(domain.UpdateModeNextLaunch), string(domain.UpdateModeImmediate))).
+		WithProperty("protected", boolSchema("Whether the environment is protected. Defaults to true when omitted."))
 }
 
 func environmentDetailSchema() *openapi3.Schema {
@@ -1741,14 +1691,6 @@ func applicationSlugParameters() openapi3.Parameters {
 				WithDescription("Immutable application slug.").
 				WithSchema(stringSchema("Application slug.")),
 		},
-	}
-}
-
-func applicationMemberUserIDParameter() *openapi3.ParameterRef {
-	return &openapi3.ParameterRef{
-		Value: openapi3.NewPathParameter("userId").
-			WithDescription("Console user id of the application member.").
-			WithSchema(stringSchema("Application member user id.")),
 	}
 }
 
@@ -2249,31 +2191,6 @@ func applicationModuleSchema() *openapi3.Schema {
 		WithProperty("owner", stringSchema("Module owner."))
 }
 
-func applicationMemberSchema() *openapi3.Schema {
-	return objectSchema("id", "userId", "name", "email", "avatarUrl", "role").
-		WithProperty("id", stringSchema("Member id.")).
-		WithProperty("userId", stringSchema("Console user id.")).
-		WithProperty("name", stringSchema("Member name.")).
-		WithProperty("email", stringSchema("Member email.")).
-		WithProperty("avatarUrl", stringSchema("Member avatar url.")).
-		WithProperty("role", enumStringSchema("Member role.", "Owner", "Developer", "QA", "Release"))
-}
-
-func applicationMembersResponseSchema() *openapi3.Schema {
-	return objectSchema("members").
-		WithPropertyRef("members", arraySchemaRef("ApplicationMember"))
-}
-
-func applicationCapabilitiesSchema() *openapi3.Schema {
-	return objectSchema("canEditApplication", "canManageMembers", "canUpdateStatus", "canCreateBuild", "canRelease", "canManageTestPlans").
-		WithProperty("canEditApplication", boolSchema("Whether current user can edit this application.")).
-		WithProperty("canManageMembers", boolSchema("Whether current user can manage this application members.")).
-		WithProperty("canUpdateStatus", boolSchema("Whether current user can update this application status.")).
-		WithProperty("canCreateBuild", boolSchema("Whether current user can create builds for this application.")).
-		WithProperty("canRelease", boolSchema("Whether current user can create or rollback releases for this application.")).
-		WithProperty("canManageTestPlans", boolSchema("Whether current user can create and manage test plans for this application."))
-}
-
 func applicationClientIntegrationSchema() *openapi3.Schema {
 	return objectSchema("endpoint").
 		WithPropertyRef("endpoint", schemaRef("ApplicationClientIntegrationEndpoint"))
@@ -2314,7 +2231,6 @@ func applicationDetailSchema() *openapi3.Schema {
 		"environments",
 		"modules",
 		"members",
-		"capabilities",
 		"clientIntegration",
 	).
 		WithProperty("id", stringSchema("Application id.")).
@@ -2329,8 +2245,7 @@ func applicationDetailSchema() *openapi3.Schema {
 		WithPropertyRef("metrics", arraySchemaRef("ApplicationMetric")).
 		WithPropertyRef("environments", arraySchemaRef("ApplicationEnvironment")).
 		WithPropertyRef("modules", arraySchemaRef("ApplicationModule")).
-		WithPropertyRef("members", arraySchemaRef("ApplicationMember")).
-		WithPropertyRef("capabilities", schemaRef("ApplicationCapabilities")).
+		WithPropertyRef("members", arraySchemaRef("RoleBinding")).
 		WithPropertyRef("clientIntegration", schemaRef("ApplicationClientIntegration"))
 }
 
@@ -2365,8 +2280,7 @@ func applicationRequestSchema(includeSlug bool) *openapi3.Schema {
 		WithProperty("ownerUserId", stringSchema("Owner user id of the current tenant. Resolve Feishu search results with POST /api/v1/feishu/users first.")).
 		WithProperty("description", stringSchema("Application description.")).
 		WithProperty("status", enumStringSchema("Application status code.", "running", "maintenance", "offline")).
-		WithPropertyRef("environments", arraySchemaRef("ApplicationEnvironmentRequest")).
-		WithPropertyRef("members", arraySchemaRef("ApplicationMemberRequest"))
+		WithPropertyRef("environments", arraySchemaRef("ApplicationEnvironmentRequest"))
 	if includeSlug {
 		schema.WithProperty("slug", stringSchema("Immutable application slug."))
 	}
@@ -2396,17 +2310,6 @@ func applicationDeleteDependencySchema() *openapi3.Schema {
 func applicationEnvironmentRequestSchema() *openapi3.Schema {
 	return objectSchema("environment").
 		WithProperty("environment", stringSchema("Environment code."))
-}
-
-func applicationMemberRequestSchema() *openapi3.Schema {
-	return objectSchema("userId", "role").
-		WithProperty("userId", stringSchema("Console user id to grant application role to.")).
-		WithProperty("role", enumStringSchema("Member role.", "Owner", "Developer", "QA", "Release"))
-}
-
-func applicationMemberRoleUpdateRequestSchema() *openapi3.Schema {
-	return objectSchema("role").
-		WithProperty("role", enumStringSchema("Member role.", "Owner", "Developer", "QA", "Release"))
 }
 
 func modulesResponseSchema() *openapi3.Schema {
@@ -2551,7 +2454,9 @@ func buildRecordSchema() *openapi3.Schema {
 	return objectSchema(
 		"id",
 		"number",
+		"applicationId",
 		"applicationName",
+		"environmentProtected",
 		"moduleId",
 		"moduleName",
 		"environment",
@@ -2582,7 +2487,9 @@ func buildRecordSchema() *openapi3.Schema {
 		"retryOfBuildNumber",
 		"updatedAt",
 	).
+		WithProperty("applicationId", stringSchema("Application id, for matching session applicationPermissions.")).
 		WithProperty("applicationName", stringSchema("Application display name used in artifact object keys.")).
+		WithProperty("environmentProtected", boolSchema("Current protected flag of the environment; releasing this build there also requires release:protected.")).
 		WithPropertyRef("artifactTree", schemaRef("BuildArtifactTree")).
 		WithProperty("createdBy", nullableSchemaRef("UserSummary", "Build creator. Manual builds record the console user; webhook builds record the code source connection creator. Null for historical builds or deleted users.")).
 		WithProperty("artifactKey", stringSchema("S3 object key root produced by the worker.")).
@@ -2804,6 +2711,8 @@ func releaseResolveResponseSchema() *openapi3.Schema {
 func releaseRecordSchema() *openapi3.Schema {
 	return objectSchema(
 		"id",
+		"applicationId",
+		"environmentProtected",
 		"moduleId",
 		"moduleName",
 		"environment",
@@ -2823,7 +2732,9 @@ func releaseRecordSchema() *openapi3.Schema {
 		"updatedAt",
 	).
 		WithProperty("rollout", nullableSchemaRef("ReleaseRollout", "Staged rollout plan of a percentage gray release; null when the release has none. See docs/release-rollouts.md.")).
+		WithProperty("applicationId", stringSchema("Application id, for matching session applicationPermissions.")).
 		WithProperty("applicationName", stringSchema("Application display name.")).
+		WithProperty("environmentProtected", boolSchema("Current protected flag of the environment; deactivating, rolling back or changing this release there also requires release:protected.")).
 		WithProperty("healthStatus", enumStringSchema("Latest health judgment; empty when never judged (policy off). See docs/release-health.md.", "", "no_reports", "insufficient_data", "healthy", "unhealthy")).
 		WithProperty("artifactKey", stringSchema("Released artifact object key root.")).
 		WithProperty("artifactUrl", stringSchema("Released artifact public URL.")).
@@ -3124,37 +3035,6 @@ func storageConfigurationTestResponseSchema() *openapi3.Schema {
 		WithProperty("testedAt", dateTimeSchema("Test completion time."))
 }
 
-func globalCapabilitiesSchema() *openapi3.Schema {
-	return objectSchema(
-		"canCreateApplication",
-		"canManageApplications",
-		"canManageModules",
-		"canCreateBuild",
-		"canCreateRelease",
-		"canManageCodeSources",
-		"canManageStorage",
-		"canManageEnvironments",
-		"canManageAccessTokens",
-		"canManageBuildAdapters",
-		"canManageTenants",
-		"canManageTestPlans",
-		"canViewAuditLogs",
-	).
-		WithProperty("canCreateApplication", boolSchema("Whether current user can create applications.")).
-		WithProperty("canManageApplications", boolSchema("Whether current user can manage applications globally.")).
-		WithProperty("canManageModules", boolSchema("Whether current user can manage modules globally.")).
-		WithProperty("canCreateBuild", boolSchema("Whether current user can create builds globally.")).
-		WithProperty("canCreateRelease", boolSchema("Whether current user can create or rollback releases globally.")).
-		WithProperty("canManageCodeSources", boolSchema("Whether current user can manage code source integrations.")).
-		WithProperty("canManageStorage", boolSchema("Whether current user can manage storage configurations.")).
-		WithProperty("canManageEnvironments", boolSchema("Whether current user can manage environments.")).
-		WithProperty("canManageAccessTokens", boolSchema("Whether current user can manage artifact access tokens.")).
-		WithProperty("canManageBuildAdapters", boolSchema("Whether current user can create, edit, disable and enable build adapters.")).
-		WithProperty("canManageTenants", boolSchema("Whether current user can manage tenants and switch into them (SuperAdmin only).")).
-		WithProperty("canManageTestPlans", boolSchema("Whether current user can manage test plans of every application.")).
-		WithProperty("canViewAuditLogs", boolSchema("Whether current user can view the audit logs of the current tenant (SuperAdmin, TenantAdmin, Auditor)."))
-}
-
 func tenantSummarySchema() *openapi3.Schema {
 	return objectSchema("id", "name").
 		WithProperty("id", stringSchema("Tenant id.")).
@@ -3216,13 +3096,13 @@ func setupTenantRequestSchema() *openapi3.Schema {
 }
 
 func authSessionResponseSchema() *openapi3.Schema {
-	return objectSchema("capabilities", "roles", "user", "homeTenant", "activeTenant", "token").
-		WithPropertyRef("capabilities", schemaRef("TenantCapabilities")).
-		WithProperty("roles", func() *openapi3.Schema {
-			schema := stringArraySchema("Roles of the current user. SuperAdmin applies to every tenant, the others only to the home tenant.")
-			schema.Items = schemaValue(enumStringSchema("Role.", string(domain.RoleSuperAdmin), string(domain.RoleTenantAdmin), string(domain.RoleReleaseAdmin), string(domain.RoleAuditor)))
-			return schema
-		}()).
+	applicationPermissions := openapi3.NewObjectSchema().WithAdditionalProperties(permissionArraySchema("Permissions granted by application roles in this application."))
+	applicationPermissions.Description = "Permissions granted by application roles, keyed by application id. Tenant roles are not repeated here."
+	return objectSchema("platformAdmin", "roles", "permissions", "applicationPermissions", "user", "homeTenant", "activeTenant", "token").
+		WithProperty("platformAdmin", boolSchema("Whether the user is SuperAdmin: every permission in every tenant, plus tenant:manage.")).
+		WithPropertyRef("roles", arraySchemaRef("SessionRole")).
+		WithProperty("permissions", permissionArraySchema("Permissions in the current tenant from tenant roles. Application permissions here apply to every application. All permissions for SuperAdmin.")).
+		WithProperty("applicationPermissions", applicationPermissions).
 		WithPropertyRef("user", schemaRef("User")).
 		WithPropertyRef("homeTenant", schemaRef("TenantSummary")).
 		WithPropertyRef("activeTenant", schemaRef("TenantSummary")).

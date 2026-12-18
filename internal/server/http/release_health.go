@@ -197,7 +197,7 @@ func (h releaseHealthHandler) updatePolicy(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid release health request"})
 	}
 	// 策略会自动停用发布，修改权限与应用配置一致。
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionApplicationUpdate, domain.AuthorizationResource{ApplicationSlug: c.Param("slug")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionApplicationUpdate, domain.AuthorizationResource{ApplicationSlug: c.Param("slug")}); err != nil {
 		return err
 	}
 	session, ok := consoleSession(c)

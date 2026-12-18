@@ -60,7 +60,7 @@ func (h buildVariableHandler) list(c echo.Context) error {
 	if h.service == nil {
 		return buildVariableUnavailable(c)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionModuleUpdate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionModuleUpdate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
 		return err
 	}
 
@@ -83,7 +83,7 @@ func (h buildVariableHandler) upsert(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return buildVariableErrorResponse(c, domain.ErrInvalidBuildVariableInput)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionModuleUpdate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionModuleUpdate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
 		return err
 	}
 	session, _ := consoleSession(c)
@@ -106,7 +106,7 @@ func (h buildVariableHandler) delete(c echo.Context) error {
 	if h.service == nil {
 		return buildVariableUnavailable(c)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionModuleUpdate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionModuleUpdate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
 		return err
 	}
 

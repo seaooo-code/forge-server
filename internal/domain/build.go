@@ -39,19 +39,22 @@ type BuildRecord struct {
 	ID string
 	// Number 是模块内单调递增的构建号。
 	Number          int64
+	ApplicationID   string
 	ApplicationSlug string
 	ApplicationName string
 	ModuleID        string
 	ModuleName      string
 	// ModuleKind、CommonModuleID 来自模块当前配置，worker 据此决定是否注入所属 Common 模块的产物。
-	ModuleKind         ModuleKind
-	CommonModuleID     string
-	Environment        string
-	EnvironmentName    string
-	CodeSourceProvider CodeSourceProvider
-	Repository         ModuleRepository
-	DockerfilePath     string
-	BuildContext       string
+	ModuleKind      ModuleKind
+	CommonModuleID  string
+	Environment     string
+	EnvironmentName string
+	// EnvironmentProtected 是环境当前的受保护标记，前端据此判断能否发布，见 docs/permissions.md。
+	EnvironmentProtected bool
+	CodeSourceProvider   CodeSourceProvider
+	Repository           ModuleRepository
+	DockerfilePath       string
+	BuildContext         string
 	// BuildMode、ModuleBuildAdapterID、ModuleBuildAdapterParams 来自模块当前配置，worker 据此选择构建方式。
 	BuildMode                BuildMode
 	ModuleBuildAdapterID     string

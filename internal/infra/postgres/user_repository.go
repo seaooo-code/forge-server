@@ -297,64 +297,33 @@ func (r *UserRepository) DeleteSession(ctx context.Context, tokenHash string) er
 	return nil
 }
 
-// BootstrapUserRoles 在登录时补齐初始角色：平台还没有 SuperAdmin 时授予 SuperAdmin；
-// 用户所属租户还没有 TenantAdmin 时授予 TenantAdmin。用事务级 advisory lock 串行化，并发登录不会重复授予。
-func (r *UserRepository) BootstrapUserRoles(ctx context.Context, user domain.User) error {
+// BootstrapPlatformAdmin 在平台还没有 SuperAdmin 时把登录用户设为 SuperAdmin。
+// 不再自动授予租户管理员，见 docs/permissions.md 第 6 节。用事务级 advisory lock 串行化，并发登录不会重复授予。
+func (r *UserRepository) BootstrapPlatformAdmin(ctx context.Context, user domain.User) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin bootstrap roles: %w", err)
+		return fmt.Errorf("begin bootstrap platform admin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('forge_bootstrap_user_roles'))`); err != nil {
-		return fmt.Errorf("lock bootstrap roles: %w", err)
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('forge_bootstrap_platform_admin'))`); err != nil {
+		return fmt.Errorf("lock bootstrap platform admin: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into user_roles (user_id, role, created_by_user_id)
-		select $1, 'SuperAdmin', $1
-		where not exists (select 1 from user_roles where role = 'SuperAdmin')
+		insert into platform_admins (user_id, created_by_user_id)
+		select $1, $1
+		where not exists (select 1 from platform_admins)
 	`, user.ID); err != nil {
-		return fmt.Errorf("bootstrap super admin: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `
-		insert into user_roles (user_id, role, created_by_user_id)
-		select $1, 'TenantAdmin', $1
-		where not exists (
-			select 1 from user_roles r join users u on u.id = r.user_id
-			where r.role = 'TenantAdmin' and u.tenant_id = $2
-		)
-	`, user.ID, user.TenantID); err != nil {
-		return fmt.Errorf("bootstrap tenant admin: %w", err)
+		return fmt.Errorf("bootstrap platform admin: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit bootstrap roles: %w", err)
+		return fmt.Errorf("commit bootstrap platform admin: %w", err)
 	}
 	return nil
 }
 
-func (r *UserRepository) ListUserRoles(ctx context.Context, userID string) ([]domain.Role, error) {
-	return listUserRoles(ctx, r.pool, userID)
-}
-
-func listUserRoles(ctx context.Context, pool *pgxpool.Pool, userID string) ([]domain.Role, error) {
-	rows, err := pool.Query(ctx, `select role from user_roles where user_id = $1 order by role asc`, userID)
-	if err != nil {
-		return nil, fmt.Errorf("query user roles: %w", err)
-	}
-	defer rows.Close()
-
-	roles := []domain.Role{}
-	for rows.Next() {
-		var role domain.Role
-		if err := rows.Scan(&role); err != nil {
-			return nil, fmt.Errorf("scan user role: %w", err)
-		}
-		roles = append(roles, role)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate user roles: %w", err)
-	}
-	return roles, nil
+func (r *UserRepository) IsPlatformAdmin(ctx context.Context, userID string) (bool, error) {
+	return isPlatformAdmin(ctx, r.pool, userID)
 }
 
 func scanUser(row pgx.Row) (domain.User, error) {

@@ -71,6 +71,7 @@ func validateEnvironmentInput(input domain.EnvironmentInput) (domain.Environment
 		StorageConfigurationID: strings.TrimSpace(input.StorageConfigurationID),
 		AllowTestPlans:         input.AllowTestPlans,
 		DefaultUpdateMode:      input.DefaultUpdateMode,
+		Protected:              input.Protected,
 	}
 	if normalized.Status == "" {
 		normalized.Status = domain.EnvironmentStatusHealthy

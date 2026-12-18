@@ -24,11 +24,13 @@ type environmentDetailResponse struct {
 }
 
 type environmentRequest struct {
-	AllowTestPlans         bool   `json:"allowTestPlans"`
-	Code                   string `json:"code"`
-	DefaultUpdateMode      string `json:"defaultUpdateMode"`
-	Description            string `json:"description"`
-	Name                   string `json:"name"`
+	AllowTestPlans    bool   `json:"allowTestPlans"`
+	Code              string `json:"code"`
+	DefaultUpdateMode string `json:"defaultUpdateMode"`
+	Description       string `json:"description"`
+	Name              string `json:"name"`
+	// Protected 不传时按受保护处理，见 docs/permissions.md。
+	Protected              *bool  `json:"protected"`
 	Status                 string `json:"status"`
 	StorageConfigurationID string `json:"storageConfigurationId"`
 	Tone                   string `json:"tone"`
@@ -39,6 +41,7 @@ type environmentResponse struct {
 	DefaultUpdateMode        string `json:"defaultUpdateMode"`
 	ID                       string `json:"id"`
 	Name                     string `json:"name"`
+	Protected                bool   `json:"protected"`
 	Status                   string `json:"status"`
 	Tone                     string `json:"tone"`
 	Description              string `json:"description"`
@@ -85,7 +88,7 @@ func (h environmentHandler) create(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid environment request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionEnvironmentManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionEnvironmentManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 
@@ -119,7 +122,7 @@ func (h environmentHandler) update(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid environment request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionEnvironmentManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionEnvironmentManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 
@@ -145,6 +148,7 @@ func bindEnvironmentRequest(c echo.Context) (domain.EnvironmentInput, bool) {
 		AllowTestPlans:         request.AllowTestPlans,
 		DefaultUpdateMode:      domain.UpdateMode(request.DefaultUpdateMode),
 		Description:            request.Description,
+		Protected:              request.Protected == nil || *request.Protected,
 		StorageConfigurationID: request.StorageConfigurationID,
 	}, true
 }
@@ -175,6 +179,7 @@ func newEnvironmentResponse(environment domain.Environment) environmentResponse 
 		StorageConfigurationName: environment.StorageConfigurationName,
 		AllowTestPlans:           environment.AllowTestPlans,
 		DefaultUpdateMode:        string(environment.DefaultUpdateMode),
+		Protected:                environment.Protected,
 		UpdatedAt:                formatTime(environment.UpdatedAt),
 	}
 }

@@ -164,7 +164,7 @@ func (h codeSourceHandler) list(c echo.Context) error {
 }
 
 func (h codeSourceHandler) manifest(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceManage); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceManage); err != nil || !ok {
 		return err
 	}
 
@@ -179,7 +179,7 @@ func (h codeSourceHandler) manifest(c echo.Context) error {
 }
 
 func (h codeSourceHandler) installURL(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceManage); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceManage); err != nil || !ok {
 		return err
 	}
 
@@ -203,7 +203,7 @@ func (h codeSourceHandler) completeManifest(c echo.Context) error {
 }
 
 func (h codeSourceHandler) completeInstallation(c echo.Context) error {
-	userID, ok, err := h.authorize(c, domain.ActionCodeSourceManage)
+	userID, ok, err := h.authorize(c, domain.PermissionCodeSourceManage)
 	if err != nil || !ok {
 		return err
 	}
@@ -219,7 +219,7 @@ func (h codeSourceHandler) completeInstallation(c echo.Context) error {
 }
 
 func (h codeSourceHandler) listConnections(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceUse); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceUse); err != nil || !ok {
 		return err
 	}
 
@@ -239,7 +239,7 @@ func (h codeSourceHandler) listConnections(c echo.Context) error {
 }
 
 func (h codeSourceHandler) createConnection(c echo.Context) error {
-	userID, ok, err := h.authorize(c, domain.ActionCodeSourceManage)
+	userID, ok, err := h.authorize(c, domain.PermissionCodeSourceManage)
 	if err != nil || !ok {
 		return err
 	}
@@ -263,7 +263,7 @@ func (h codeSourceHandler) createConnection(c echo.Context) error {
 }
 
 func (h codeSourceHandler) getConnection(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceUse); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceUse); err != nil || !ok {
 		return err
 	}
 
@@ -275,7 +275,7 @@ func (h codeSourceHandler) getConnection(c echo.Context) error {
 }
 
 func (h codeSourceHandler) updateConnection(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceManage); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceManage); err != nil || !ok {
 		return err
 	}
 
@@ -297,7 +297,7 @@ func (h codeSourceHandler) updateConnection(c echo.Context) error {
 }
 
 func (h codeSourceHandler) deleteConnection(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceManage); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceManage); err != nil || !ok {
 		return err
 	}
 
@@ -308,7 +308,7 @@ func (h codeSourceHandler) deleteConnection(c echo.Context) error {
 }
 
 func (h codeSourceHandler) verifyConnection(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceManage); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceManage); err != nil || !ok {
 		return err
 	}
 
@@ -320,7 +320,7 @@ func (h codeSourceHandler) verifyConnection(c echo.Context) error {
 }
 
 func (h codeSourceHandler) searchRepositories(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceUse); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceUse); err != nil || !ok {
 		return err
 	}
 
@@ -359,7 +359,7 @@ func (h codeSourceHandler) searchRepositories(c echo.Context) error {
 }
 
 func (h codeSourceHandler) connectionWebhook(c echo.Context) error {
-	if _, ok, err := h.authorize(c, domain.ActionCodeSourceUse); err != nil || !ok {
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceUse); err != nil || !ok {
 		return err
 	}
 
@@ -375,7 +375,7 @@ func (h codeSourceHandler) connectionWebhook(c echo.Context) error {
 }
 
 // authorize 校验会话与平台级代码源权限，返回当前用户的平台 users.id；ok=false 时响应已写出。
-func (h codeSourceHandler) authorize(c echo.Context, action domain.AuthorizationAction) (string, bool, error) {
+func (h codeSourceHandler) authorize(c echo.Context, action domain.Permission) (string, bool, error) {
 	if h.service == nil {
 		return "", false, codeSourceUnavailable(c)
 	}

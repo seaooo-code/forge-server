@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"slices"
 	"strings"
 	"time"
 
@@ -29,11 +28,11 @@ type FeishuTenantResolver interface {
 }
 
 type AuthUserRepository interface {
-	BootstrapUserRoles(ctx context.Context, user domain.User) error
+	BootstrapPlatformAdmin(ctx context.Context, user domain.User) error
 	CreateSession(ctx context.Context, session domain.AuthSession) error
 	DeleteSession(ctx context.Context, tokenHash string) error
 	FindSession(ctx context.Context, tokenHash string) (domain.AuthSession, error)
-	ListUserRoles(ctx context.Context, userID string) ([]domain.Role, error)
+	IsPlatformAdmin(ctx context.Context, userID string) (bool, error)
 	ResolveExternalUser(ctx context.Context, tenantID string, external domain.ExternalUser, login bool) (domain.User, domain.UserIdentity, error)
 	SetSessionActiveTenant(ctx context.Context, tokenHash string, tenantID string) error
 	UpdateSessionToken(ctx context.Context, session domain.AuthSession) error
@@ -44,13 +43,16 @@ type FeishuAuthService struct {
 	client     FeishuOAuthClient
 	repository AuthUserRepository
 	tenants    FeishuTenantResolver
+	grants     RoleGrantsProvider
 }
 
-func NewFeishuAuthService(client FeishuOAuthClient, repository AuthUserRepository, tenants FeishuTenantResolver) *FeishuAuthService {
+// NewFeishuAuthService 的 grants 用来给会话补上权限，为 nil 时会话只带 SuperAdmin 标记。
+func NewFeishuAuthService(client FeishuOAuthClient, repository AuthUserRepository, tenants FeishuTenantResolver, grants RoleGrantsProvider) *FeishuAuthService {
 	return &FeishuAuthService{
 		client:     client,
 		repository: repository,
 		tenants:    tenants,
+		grants:     grants,
 	}
 }
 
@@ -96,7 +98,7 @@ func (s *FeishuAuthService) CompleteAuthorization(ctx context.Context, tenantID 
 	if err != nil {
 		return domain.ConsoleSession{}, err
 	}
-	if err := s.repository.BootstrapUserRoles(ctx, user); err != nil {
+	if err := s.repository.BootstrapPlatformAdmin(ctx, user); err != nil {
 		return domain.ConsoleSession{}, err
 	}
 
@@ -161,7 +163,7 @@ func (s *FeishuAuthService) SwitchTenant(ctx context.Context, sessionToken strin
 		return domain.ConsoleSession{}, err
 	}
 	tenantID = strings.TrimSpace(tenantID)
-	if tenantID != current.HomeTenant.ID && !slices.Contains(current.Roles, domain.RoleSuperAdmin) {
+	if tenantID != current.HomeTenant.ID && !current.PlatformAdmin {
 		return domain.ConsoleSession{}, domain.ErrTenantSwitchForbidden
 	}
 	if err := s.repository.SetSessionActiveTenant(ctx, sessionTokenHash(sessionToken), tenantID); err != nil {
@@ -177,18 +179,24 @@ func (s *FeishuAuthService) Logout(ctx context.Context, sessionToken string) err
 	return s.repository.DeleteSession(ctx, sessionTokenHash(sessionToken))
 }
 
-// consoleSession 补上角色和能力。普通用户的会话始终在所属租户；不是 SuperAdmin 却位于其他租户的会话
-// （例如 SuperAdmin 角色被收回）切回所属租户。
+// consoleSession 补上权限。普通用户的会话始终在所属租户；不是 SuperAdmin 却位于其他租户的会话
+// （例如 SuperAdmin 被收回）切回所属租户。
 func (s *FeishuAuthService) consoleSession(ctx context.Context, session domain.AuthSession, sessionToken string, now time.Time) (domain.ConsoleSession, error) {
-	roles, err := s.repository.ListUserRoles(ctx, session.UserID)
+	platformAdmin, err := s.repository.IsPlatformAdmin(ctx, session.UserID)
 	if err != nil {
 		return domain.ConsoleSession{}, err
 	}
-	if session.ActiveTenant.ID != session.HomeTenant.ID && !slices.Contains(roles, domain.RoleSuperAdmin) {
+	if session.ActiveTenant.ID != session.HomeTenant.ID && !platformAdmin {
 		if err := s.repository.SetSessionActiveTenant(ctx, session.TokenHash, session.HomeTenant.ID); err != nil {
 			return domain.ConsoleSession{}, err
 		}
 		session.ActiveTenant = session.HomeTenant
+	}
+	grants := domain.NewGrants(platformAdmin, nil)
+	if s.grants != nil {
+		if grants, err = s.grants.Grants(ctx, session.UserID, session.ActiveTenant.ID); err != nil {
+			return domain.ConsoleSession{}, err
+		}
 	}
 
 	expiresAt := session.ProviderAccessTokenExpiresAt
@@ -202,8 +210,8 @@ func (s *FeishuAuthService) consoleSession(ctx context.Context, session domain.A
 		Identity:            session.Identity,
 		HomeTenant:          session.HomeTenant,
 		ActiveTenant:        session.ActiveTenant,
-		Roles:               roles,
-		Capabilities:        domain.TenantCapabilitiesForRoles(roles),
+		PlatformAdmin:       platformAdmin,
+		Grants:              grants,
 		ProviderAccessToken: session.ProviderAccessToken,
 		ProviderToken: domain.FeishuToken{
 			ExpiresIn:             secondsUntil(session.ProviderAccessTokenExpiresAt, now),

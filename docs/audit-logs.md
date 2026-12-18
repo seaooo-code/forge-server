@@ -15,7 +15,7 @@
 ## 2. 实现
 
 - 通用中间件 `auditWrites` 挂在需要会话的路由组上，处理完请求后写一条日志。动作名、资源类型、资源 ID 的取法登记在 `internal/server/http/audit.go` 的 `auditRoutes` 里，按「方法 + 路由模板」查。
-- 资源 ID 从路径参数取（`param:id`），新建资源从响应里取（`response:build.id`）。应用下的子资源（成员、渠道、通知、签名、健康策略）资源类型都记成 `application`，ID 是应用 slug，按应用就能查到全部变更。
+- 资源 ID 从路径参数取（`param:id`），新建资源从响应里取（`response:build.id`）。应用下的子资源（渠道、通知、签名、健康策略）资源类型都记成 `application`，ID 是应用 slug，按应用就能查到全部变更。
 - 测试 `TestAuditRoutesCoverWriteRoutes` 检查每个需要会话的写路由都已登记，登记的路由也都存在。新增写接口不登记，测试会失败。
 - 写日志在响应之后同步进行，超时 5 秒，不跟随请求取消；写失败只打错误日志，不影响业务结果。
 
@@ -38,6 +38,7 @@
 - 字段名（不分大小写）包含 `secret`、`token`、`password`、`privatekey`、`private_key`、`webhook`、`credential`、`apikey`、`api_key`、`cipher`、`pem` 的，非空字符串和对象替换成 `******`；空字符串、布尔值和数字保留，能看出「清空了密钥」这类操作。
 - 同一层有 `isSecret: true` 时，`value` 也替换，覆盖构建变量里的密文变量。
 - 不记录变更前后的差异，只记请求本身。
+- 角色相关写操作的资源类型是 `role`、`role_binding`、`role_request`，见 `docs/permissions.md`。
 
 ## 4. 查询
 

@@ -110,7 +110,7 @@ func (h artifactSigningHandler) deleteKey(c echo.Context) error {
 
 // signingActor 校验当前用户能修改该应用（密钥管理与应用配置共用 application:update），返回操作人。
 func (h artifactSigningHandler) signingActor(c echo.Context) (string, error) {
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionApplicationUpdate, domain.AuthorizationResource{ApplicationSlug: c.Param("slug")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionApplicationUpdate, domain.AuthorizationResource{ApplicationSlug: c.Param("slug")}); err != nil {
 		return "", err
 	}
 	session, ok := consoleSession(c)

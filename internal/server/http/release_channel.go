@@ -119,9 +119,9 @@ func (h releaseChannelHandler) delete(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-// channelActor 校验当前用户能在该应用发布（渠道管理与发布共用 release:create），返回操作人。
+// channelActor 校验当前用户能编辑该应用（渠道属于应用配置，需要 application:update），返回操作人。
 func (h releaseChannelHandler) channelActor(c echo.Context) (string, error) {
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionReleaseCreate, domain.AuthorizationResource{ApplicationSlug: c.Param("slug")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionApplicationUpdate, domain.AuthorizationResource{ApplicationSlug: c.Param("slug")}); err != nil {
 		return "", err
 	}
 	session, ok := consoleSession(c)

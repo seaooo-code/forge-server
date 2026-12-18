@@ -120,7 +120,7 @@ func (h storageHandler) create(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid storage configuration request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionStorageManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionStorageManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 
@@ -143,7 +143,7 @@ func (h storageHandler) update(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid storage configuration request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionStorageManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionStorageManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 
@@ -162,7 +162,7 @@ func (h storageHandler) delete(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "storage service unavailable"})
 	}
 
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionStorageManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionStorageManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	configuration, err := h.service.DeleteStorageConfiguration(c.Request().Context(), c.Param("id"))
@@ -184,7 +184,7 @@ func (h storageHandler) test(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid storage configuration request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionStorageManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionStorageManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 

@@ -30,13 +30,23 @@ type feishuAuthHandler struct {
 }
 
 type authSessionResponse struct {
-	Capabilities domain.TenantCapabilities `json:"capabilities"`
-	Roles        []domain.Role             `json:"roles"`
-	User         sessionUserResponse       `json:"user"`
+	// PlatformAdmin 表示 SuperAdmin；Permissions 是当前租户内生效的租户级权限，
+	// ApplicationPermissions 是应用级授权带来的权限，按应用 ID 分组，见 docs/permissions.md。
+	PlatformAdmin          bool                           `json:"platformAdmin"`
+	Roles                  []sessionRoleResponse          `json:"roles"`
+	Permissions            []domain.Permission            `json:"permissions"`
+	ApplicationPermissions map[string][]domain.Permission `json:"applicationPermissions"`
+	User                   sessionUserResponse            `json:"user"`
 	// HomeTenant 是用户所属租户，ActiveTenant 是当前所在租户；只有 SuperAdmin 切换后两者才不同。
 	HomeTenant   tenantSummaryResponse `json:"homeTenant"`
 	ActiveTenant tenantSummaryResponse `json:"activeTenant"`
 	Token        sessionTokenResponse  `json:"token"`
+}
+
+type sessionRoleResponse struct {
+	Key       string `json:"key"`
+	Name      string `json:"name"`
+	ExpiresAt string `json:"expiresAt,omitempty"`
 }
 
 // tenantSummaryResponse 是登录页和会话里可见的租户信息，不含飞书应用凭证。
@@ -253,8 +263,10 @@ func (h feishuAuthHandler) switchTenant(c echo.Context) error {
 
 func newAuthSessionResponse(result domain.ConsoleSession) authSessionResponse {
 	return authSessionResponse{
-		Capabilities: result.Capabilities,
-		Roles:        result.Roles,
+		PlatformAdmin:          result.PlatformAdmin,
+		Roles:                  newSessionRoleResponses(result.Grants.TenantRoles),
+		Permissions:            result.Grants.TenantPermissions(),
+		ApplicationPermissions: result.Grants.ApplicationPermissions(),
 		User: sessionUserResponse{
 			ID:        result.User.ID,
 			Name:      result.User.Name,
@@ -353,4 +365,16 @@ func validFeishuOAuthState(c echo.Context, state string) bool {
 	}
 
 	return subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) == 1
+}
+
+func newSessionRoleResponses(roles []domain.SessionRole) []sessionRoleResponse {
+	response := make([]sessionRoleResponse, 0, len(roles))
+	for _, role := range roles {
+		item := sessionRoleResponse{Key: role.Key, Name: role.Name}
+		if role.ExpiresAt != nil {
+			item.ExpiresAt = formatTime(*role.ExpiresAt)
+		}
+		response = append(response, item)
+	}
+	return response
 }

@@ -133,7 +133,7 @@ func (h buildAdapterHandler) list(c echo.Context) error {
 	if h.service == nil {
 		return buildAdapterUnavailable(c)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildAdapterUse, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildAdapterUse, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	adapters, err := h.service.ListBuildAdapters(c.Request().Context(), domain.BuildAdapterFilters{
@@ -153,7 +153,7 @@ func (h buildAdapterHandler) detail(c echo.Context) error {
 	if h.service == nil {
 		return buildAdapterUnavailable(c)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildAdapterUse, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildAdapterUse, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	adapter, err := h.service.GetBuildAdapter(c.Request().Context(), c.Param("id"))
@@ -171,7 +171,7 @@ func (h buildAdapterHandler) create(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return buildAdapterErrorResponse(c, domain.ErrInvalidBuildAdapterInput)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildAdapterManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildAdapterManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	session, _ := consoleSession(c)
@@ -198,7 +198,7 @@ func (h buildAdapterHandler) update(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return buildAdapterErrorResponse(c, domain.ErrInvalidBuildAdapterInput)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildAdapterManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildAdapterManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	session, _ := consoleSession(c)
@@ -234,7 +234,7 @@ func (h buildAdapterHandler) setStatus(c echo.Context, apply func(ctx context.Co
 	if h.service == nil {
 		return buildAdapterUnavailable(c)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildAdapterManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildAdapterManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	session, _ := consoleSession(c)
@@ -254,7 +254,7 @@ func (h buildAdapterHandler) renderPreview(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return buildAdapterErrorResponse(c, domain.ErrInvalidBuildAdapterInput)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildAdapterUse, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildAdapterUse, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 
@@ -274,7 +274,7 @@ func (h buildAdapterHandler) renderDraftPreview(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return buildAdapterErrorResponse(c, domain.ErrInvalidBuildAdapterInput)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildAdapterManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildAdapterManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 

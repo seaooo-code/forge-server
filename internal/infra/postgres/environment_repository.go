@@ -36,6 +36,7 @@ func (r *EnvironmentRepository) ListEnvironments(ctx context.Context) ([]domain.
 			coalesce(s.name, '') as storage_configuration_name,
 			e.allow_test_plans,
 			e.default_update_mode,
+			e.protected,
 			e.updated_at
 		from environments e
 		left join storage_configurations s on s.id = e.storage_configuration_id
@@ -81,6 +82,7 @@ func (r *EnvironmentRepository) CreateEnvironment(ctx context.Context, input dom
 				storage_configuration_id,
 				allow_test_plans,
 				default_update_mode,
+				protected,
 				sort_order
 			) values (
 				$8,
@@ -93,6 +95,7 @@ func (r *EnvironmentRepository) CreateEnvironment(ctx context.Context, input dom
 				$6,
 				$7,
 				$10,
+				$11,
 				coalesce((select max(sort_order) + 10 from environments where tenant_id = $9), 10)
 			)
 			returning
@@ -104,6 +107,7 @@ func (r *EnvironmentRepository) CreateEnvironment(ctx context.Context, input dom
 				storage_configuration_id,
 				allow_test_plans,
 				default_update_mode,
+				protected,
 				updated_at
 		)
 		select
@@ -116,6 +120,7 @@ func (r *EnvironmentRepository) CreateEnvironment(ctx context.Context, input dom
 			coalesce(s.name, '') as storage_configuration_name,
 			i.allow_test_plans,
 			i.default_update_mode,
+			i.protected,
 			i.updated_at
 		from inserted i
 		left join storage_configurations s on s.id = i.storage_configuration_id
@@ -130,6 +135,7 @@ func (r *EnvironmentRepository) CreateEnvironment(ctx context.Context, input dom
 		newPrefixedID("env"),
 		tenantID,
 		input.DefaultUpdateMode,
+		input.Protected,
 	))
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -160,6 +166,7 @@ func (r *EnvironmentRepository) GetEnvironmentDetail(ctx context.Context, code s
 			coalesce(s.name, '') as storage_configuration_name,
 			e.allow_test_plans,
 			e.default_update_mode,
+			e.protected,
 			e.updated_at
 		from environments e
 		left join storage_configurations s on s.id = e.storage_configuration_id
@@ -191,6 +198,7 @@ func (r *EnvironmentRepository) UpdateEnvironment(ctx context.Context, code stri
 				storage_configuration_id = $6,
 				allow_test_plans = $7,
 				default_update_mode = $9,
+				protected = $10,
 				updated_at = now()
 			where code = $1 and tenant_id = $8
 			returning
@@ -202,6 +210,7 @@ func (r *EnvironmentRepository) UpdateEnvironment(ctx context.Context, code stri
 				storage_configuration_id,
 				allow_test_plans,
 				default_update_mode,
+				protected,
 				updated_at
 		)
 		select
@@ -214,6 +223,7 @@ func (r *EnvironmentRepository) UpdateEnvironment(ctx context.Context, code stri
 			coalesce(s.name, '') as storage_configuration_name,
 			u.allow_test_plans,
 			u.default_update_mode,
+			u.protected,
 			u.updated_at
 		from updated u
 		left join storage_configurations s on s.id = u.storage_configuration_id
@@ -227,6 +237,7 @@ func (r *EnvironmentRepository) UpdateEnvironment(ctx context.Context, code stri
 		input.AllowTestPlans,
 		tenantID,
 		input.DefaultUpdateMode,
+		input.Protected,
 	))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -259,6 +270,7 @@ func scanEnvironment(row environmentRow) (domain.Environment, error) {
 		&environment.StorageConfigurationName,
 		&environment.AllowTestPlans,
 		&environment.DefaultUpdateMode,
+		&environment.Protected,
 		&environment.UpdatedAt,
 	); err != nil {
 		return domain.Environment{}, fmt.Errorf("scan environment: %w", err)

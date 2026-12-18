@@ -3,269 +3,189 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"forge-server/internal/domain"
 )
 
-func TestAuthorizationServiceRoleMatrix(t *testing.T) {
-	tests := []struct {
-		name    string
-		roles   []domain.Role
-		appRole domain.ApplicationMemberRole
-		action  domain.AuthorizationAction
-		wantErr error
-	}{
-		{
-			name:    "super admin can manage members",
-			roles:   []domain.Role{domain.RoleSuperAdmin},
-			action:  domain.ActionApplicationMemberManage,
-			wantErr: nil,
-		},
-		{
-			name:    "plain user cannot create application",
-			action:  domain.ActionApplicationCreate,
-			wantErr: domain.ErrForbidden,
-		},
-		{
-			name:    "owner can manage application members",
-			appRole: domain.ApplicationMemberRoleOwner,
-			action:  domain.ActionApplicationMemberManage,
-			wantErr: nil,
-		},
-		{
-			name:    "developer can create build",
-			appRole: domain.ApplicationMemberRoleDeveloper,
-			action:  domain.ActionBuildCreate,
-			wantErr: nil,
-		},
-		{
-			name:    "developer cannot manage members",
-			appRole: domain.ApplicationMemberRoleDeveloper,
-			action:  domain.ActionApplicationMemberManage,
-			wantErr: domain.ErrForbidden,
-		},
-		{
-			name:    "release member can create release",
-			appRole: domain.ApplicationMemberRoleRelease,
-			action:  domain.ActionReleaseCreate,
-			wantErr: nil,
-		},
-		{
-			name:    "qa can create build",
-			appRole: domain.ApplicationMemberRoleQA,
-			action:  domain.ActionBuildCreate,
-			wantErr: nil,
-		},
-		{
-			name:    "developer can manage test plans",
-			appRole: domain.ApplicationMemberRoleDeveloper,
-			action:  domain.ActionTestPlanManage,
-			wantErr: nil,
-		},
-		{
-			name:    "qa can manage test plans",
-			appRole: domain.ApplicationMemberRoleQA,
-			action:  domain.ActionTestPlanManage,
-			wantErr: nil,
-		},
-		{
-			name:    "owner can manage test plans",
-			appRole: domain.ApplicationMemberRoleOwner,
-			action:  domain.ActionTestPlanManage,
-			wantErr: nil,
-		},
-		{
-			name:    "release member cannot manage test plans",
-			appRole: domain.ApplicationMemberRoleRelease,
-			action:  domain.ActionTestPlanManage,
-			wantErr: domain.ErrForbidden,
-		},
-		{
-			name:    "non member cannot manage test plans",
-			action:  domain.ActionTestPlanManage,
-			wantErr: domain.ErrForbidden,
-		},
-		{
-			name:    "platform admin can manage test plans",
-			roles:   []domain.Role{domain.RoleTenantAdmin},
-			action:  domain.ActionTestPlanManage,
-			wantErr: nil,
-		},
+var testCtx = domain.WithTenant(context.Background(), "tenant-a")
+
+// 每个内置角色在应用 app-a 上的期望权限，独立于 domain.BuiltinRoles 写出来，规则改动时两边都要改。见 docs/permissions.md 第 3 节。
+var builtinRoleMatrix = map[string][]domain.Permission{
+	domain.RoleTenantAdmin: {
+		domain.PermissionApplicationCreate, domain.PermissionEnvironmentManage, domain.PermissionStorageManage,
+		domain.PermissionCodeSourceManage, domain.PermissionBuildAdapterManage, domain.PermissionAccessTokenManage,
+		domain.PermissionAuditView, domain.PermissionRoleManage,
+		domain.PermissionApplicationUpdate, domain.PermissionApplicationStatus, domain.PermissionApplicationDelete,
+		domain.PermissionApplicationMemberManage, domain.PermissionModuleCreate, domain.PermissionModuleUpdate,
+		domain.PermissionModuleDelete, domain.PermissionBuildCreate, domain.PermissionTestPlanManage,
+		domain.PermissionCodeSourceUse, domain.PermissionBuildAdapterUse,
+	},
+	domain.RoleReleaseAdmin: {
+		domain.PermissionBuildCreate, domain.PermissionReleaseCreate, domain.PermissionReleaseRollback, domain.PermissionReleaseProtected,
+	},
+	domain.RoleAuditor: {domain.PermissionAuditView},
+	domain.RoleOwner: {
+		domain.PermissionApplicationUpdate, domain.PermissionApplicationStatus, domain.PermissionApplicationMemberManage,
+		domain.PermissionModuleCreate, domain.PermissionModuleUpdate, domain.PermissionModuleDelete,
+		domain.PermissionBuildCreate, domain.PermissionReleaseCreate, domain.PermissionReleaseRollback,
+		domain.PermissionReleaseProtected, domain.PermissionTestPlanManage,
+		domain.PermissionCodeSourceUse, domain.PermissionBuildAdapterUse,
+	},
+	domain.RoleDeveloper: {domain.PermissionBuildCreate, domain.PermissionTestPlanManage, domain.PermissionReleaseCreate, domain.PermissionReleaseRollback},
+	domain.RoleQA:        {domain.PermissionBuildCreate, domain.PermissionTestPlanManage, domain.PermissionReleaseCreate, domain.PermissionReleaseRollback},
+	domain.RoleRelease:   {domain.PermissionReleaseCreate, domain.PermissionReleaseRollback, domain.PermissionReleaseProtected},
+}
+
+// 受保护环境里只有带 release:protected 的角色能发布、回滚。
+var protectedReleaseRoles = []string{domain.RoleReleaseAdmin, domain.RoleOwner, domain.RoleRelease}
+
+func checkedPermissions() []domain.Permission {
+	return append(domain.AllPermissions(), domain.PermissionCodeSourceUse, domain.PermissionBuildAdapterUse)
+}
+
+func bindingFor(roleKey string) domain.ActiveRoleBinding {
+	role, _ := domain.BuiltinRole(roleKey)
+	binding := domain.ActiveRoleBinding{RoleKey: roleKey}
+	if role.Scope == domain.RoleScopeApplication {
+		binding.ApplicationID = "app-a"
 	}
+	return binding
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repository := fakeAuthorizationRepository{
-				applicationID: "app-mi-car",
-				appRole:       tt.appRole,
-				globalRoles:   tt.roles,
-			}
-			service := NewAuthorizationService(&repository)
+func TestAuthorizationBuiltinRoleMatrix(t *testing.T) {
+	for roleKey, allowed := range builtinRoleMatrix {
+		for _, permission := range checkedPermissions() {
+			for _, protected := range []bool{false, true} {
+				repository := &fakeAuthorizationRepository{
+					bindings: []domain.ActiveRoleBinding{bindingFor(roleKey)},
+					resource: domain.ResolvedResource{ApplicationID: "app-a", EnvironmentProtected: protected},
+				}
+				service := NewAuthorizationService(repository)
+				err := service.Authorize(testCtx, "user-1", permission, domain.AuthorizationResource{ReleaseID: "release-1"})
 
-			err := service.Authorize(context.Background(), "ou-user-1", tt.action, domain.AuthorizationResource{ApplicationID: "app-mi-car"})
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("expected %v, got %v", tt.wantErr, err)
+				want := slices.Contains(allowed, permission)
+				if protected && (permission == domain.PermissionReleaseCreate || permission == domain.PermissionReleaseRollback) {
+					want = want && slices.Contains(protectedReleaseRoles, roleKey)
+				}
+				if want != (err == nil) {
+					t.Errorf("%s %s protected=%v: want allowed=%v, got %v", roleKey, permission, protected, want, err)
+				}
+				if err != nil && !errors.Is(err, domain.ErrForbidden) {
+					t.Errorf("%s %s: unexpected error %v", roleKey, permission, err)
+				}
 			}
-		})
+		}
+	}
+	if len(builtinRoleMatrix) != len(domain.BuiltinRoles) {
+		t.Fatalf("matrix covers %d roles, builtin roles are %d", len(builtinRoleMatrix), len(domain.BuiltinRoles))
 	}
 }
 
-func TestAuthorizationServiceResolvesBuildApplication(t *testing.T) {
-	repository := fakeAuthorizationRepository{
-		applicationID: "app-mi-car",
-		appRole:       domain.ApplicationMemberRoleDeveloper,
+func TestAuthorizationApplicationRoleOnlyAppliesToItsApplication(t *testing.T) {
+	repository := &fakeAuthorizationRepository{
+		bindings: []domain.ActiveRoleBinding{bindingFor(domain.RoleOwner)},
+		resource: domain.ResolvedResource{ApplicationID: "app-b"},
 	}
-	service := NewAuthorizationService(&repository)
-
-	err := service.Authorize(context.Background(), "ou-user-1", domain.ActionBuildCreate, domain.AuthorizationResource{BuildRecordID: "build-1"})
-	if err != nil {
-		t.Fatalf("authorize build create: %v", err)
-	}
-	if repository.lastBuildID != "build-1" {
-		t.Fatalf("expected build id resolution, got %q", repository.lastBuildID)
+	err := NewAuthorizationService(repository).Authorize(testCtx, "user-1", domain.PermissionBuildCreate, domain.AuthorizationResource{BuildRecordID: "build-1"})
+	if !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("owner of app-a must not build in app-b, got %v", err)
 	}
 }
 
-func TestAuthorizationServiceApplicationCapabilities(t *testing.T) {
-	repository := fakeAuthorizationRepository{
-		applicationID: "app-mi-car",
-		appRole:       domain.ApplicationMemberRoleOwner,
+func TestAuthorizationPlatformAdminHasEverything(t *testing.T) {
+	repository := &fakeAuthorizationRepository{platformAdmin: true, resource: domain.ResolvedResource{ApplicationID: "app-a", EnvironmentProtected: true}}
+	service := NewAuthorizationService(repository)
+	for _, permission := range checkedPermissions() {
+		if err := service.Authorize(testCtx, "user-1", permission, domain.AuthorizationResource{ReleaseID: "release-1"}); err != nil {
+			t.Errorf("super admin %s: %v", permission, err)
+		}
 	}
-	service := NewAuthorizationService(&repository)
+}
 
-	capabilities, err := service.ApplicationCapabilities(context.Background(), "ou-user-1", "app-mi-car")
-	if err != nil {
-		t.Fatalf("application capabilities: %v", err)
+func TestAuthorizationTenantManageOnlyPlatformAdmin(t *testing.T) {
+	repository := &fakeAuthorizationRepository{bindings: []domain.ActiveRoleBinding{bindingFor(domain.RoleTenantAdmin)}}
+	err := NewAuthorizationService(repository).Authorize(testCtx, "user-1", domain.PermissionTenantManage, domain.AuthorizationResource{})
+	if !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tenant admin must not manage tenants, got %v", err)
 	}
-	if !capabilities.CanManageMembers || !capabilities.CanCreateBuild || !capabilities.CanRelease {
-		t.Fatalf("expected owner capabilities, got %#v", capabilities)
+}
+
+func TestAuthorizationCustomRole(t *testing.T) {
+	repository := &fakeAuthorizationRepository{
+		bindings: []domain.ActiveRoleBinding{{
+			RoleKey: "role-1", ApplicationID: "app-a", IsCustom: true,
+			CustomPermissions: []domain.Permission{domain.PermissionModuleUpdate},
+		}},
+		resource: domain.ResolvedResource{ApplicationID: "app-a"},
+	}
+	service := NewAuthorizationService(repository)
+	if err := service.Authorize(testCtx, "user-1", domain.PermissionModuleUpdate, domain.AuthorizationResource{ModuleID: "module-1"}); err != nil {
+		t.Fatalf("custom role should allow module:update: %v", err)
+	}
+	if err := service.Authorize(testCtx, "user-1", domain.PermissionCodeSourceUse, domain.AuthorizationResource{}); err != nil {
+		t.Fatalf("module:update anywhere should allow using code sources: %v", err)
+	}
+	if err := service.Authorize(testCtx, "user-1", domain.PermissionModuleDelete, domain.AuthorizationResource{ModuleID: "module-1"}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("custom role should not allow module:delete, got %v", err)
+	}
+}
+
+func TestAuthorizationResourceNotFound(t *testing.T) {
+	repository := &fakeAuthorizationRepository{platformAdmin: true, resolveErr: domain.ErrReleaseNotFound}
+	err := NewAuthorizationService(repository).Authorize(testCtx, "user-1", domain.PermissionReleaseCreate, domain.AuthorizationResource{ReleaseID: "x"})
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected not found even for super admin, got %v", err)
+	}
+}
+
+func TestGrantsSessionPermissions(t *testing.T) {
+	grants := domain.NewGrants(false, []domain.ActiveRoleBinding{bindingFor(domain.RoleAuditor), bindingFor(domain.RoleDeveloper)})
+	if got := grants.TenantPermissions(); !slices.Equal(got, []domain.Permission{domain.PermissionAuditView}) {
+		t.Fatalf("tenant permissions: %v", got)
+	}
+	if got := grants.ApplicationPermissions()["app-a"]; !slices.Contains(got, domain.PermissionReleaseCreate) || slices.Contains(got, domain.PermissionReleaseProtected) {
+		t.Fatalf("application permissions: %v", got)
+	}
+	if len(grants.TenantRoles) != 1 || grants.TenantRoles[0].Name != "审计员" {
+		t.Fatalf("tenant roles: %#v", grants.TenantRoles)
 	}
 }
 
 type fakeAuthorizationRepository struct {
-	applicationID string
-	appRole       domain.ApplicationMemberRole
-	globalRoles   []domain.Role
+	platformAdmin bool
+	bindings      []domain.ActiveRoleBinding
+	resource      domain.ResolvedResource
+	resolveErr    error
 	lastBuildID   string
 }
 
+func (r *fakeAuthorizationRepository) IsPlatformAdmin(context.Context, string) (bool, error) {
+	return r.platformAdmin, nil
+}
+
+func (r *fakeAuthorizationRepository) ListActiveRoleBindings(context.Context, string, string) ([]domain.ActiveRoleBinding, error) {
+	return r.bindings, nil
+}
+
 func (r *fakeAuthorizationRepository) ApplicationIDBySlug(context.Context, string) (string, error) {
-	return r.applicationID, nil
+	return r.resource.ApplicationID, r.resolveErr
 }
 
 func (r *fakeAuthorizationRepository) ApplicationIDByModuleID(context.Context, string) (string, error) {
-	return r.applicationID, nil
-}
-
-func (r *fakeAuthorizationRepository) ApplicationIDByBuildID(_ context.Context, buildID string) (string, error) {
-	r.lastBuildID = buildID
-	return r.applicationID, nil
-}
-
-func (r *fakeAuthorizationRepository) ApplicationIDByReleaseID(context.Context, string) (string, error) {
-	return r.applicationID, nil
+	return r.resource.ApplicationID, r.resolveErr
 }
 
 func (r *fakeAuthorizationRepository) ApplicationIDByTestPlanID(context.Context, string) (string, error) {
-	return r.applicationID, nil
+	return r.resource.ApplicationID, r.resolveErr
 }
 
-func (r *fakeAuthorizationRepository) GetApplicationRole(context.Context, string, string) (domain.ApplicationMemberRole, error) {
-	return r.appRole, nil
+func (r *fakeAuthorizationRepository) ResolveBuild(_ context.Context, buildID string) (domain.ResolvedResource, error) {
+	r.lastBuildID = buildID
+	return r.resource, r.resolveErr
 }
 
-func (r *fakeAuthorizationRepository) ListApplicationRoles(context.Context, string) ([]domain.ApplicationMemberRole, error) {
-	if r.appRole == "" {
-		return nil, nil
-	}
-	return []domain.ApplicationMemberRole{r.appRole}, nil
-}
-
-func (r *fakeAuthorizationRepository) ListUserRoles(context.Context, string) ([]domain.Role, error) {
-	return r.globalRoles, nil
-}
-
-func TestAuthorizationServiceCodeSourceUseWithoutApplication(t *testing.T) {
-	tests := []struct {
-		name    string
-		roles   []domain.Role
-		appRole domain.ApplicationMemberRole
-		action  domain.AuthorizationAction
-		wantErr error
-	}{
-		{name: "platform admin can use connections", roles: []domain.Role{domain.RoleTenantAdmin}, action: domain.ActionCodeSourceUse},
-		{name: "platform admin can manage connections", roles: []domain.Role{domain.RoleTenantAdmin}, action: domain.ActionCodeSourceManage},
-		{name: "application owner can use connections", appRole: domain.ApplicationMemberRoleOwner, action: domain.ActionCodeSourceUse},
-		{name: "application owner cannot manage connections", appRole: domain.ApplicationMemberRoleOwner, action: domain.ActionCodeSourceManage, wantErr: domain.ErrForbidden},
-		{name: "developer cannot use connections", appRole: domain.ApplicationMemberRoleDeveloper, action: domain.ActionCodeSourceUse, wantErr: domain.ErrForbidden},
-		{name: "release admin cannot use connections", roles: []domain.Role{domain.RoleReleaseAdmin}, action: domain.ActionCodeSourceUse, wantErr: domain.ErrForbidden},
-		{name: "plain user cannot use connections", action: domain.ActionCodeSourceUse, wantErr: domain.ErrForbidden},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repository := fakeAuthorizationRepository{appRole: tt.appRole, globalRoles: tt.roles}
-			service := NewAuthorizationService(&repository)
-
-			err := service.Authorize(context.Background(), "ou-user-1", tt.action, domain.AuthorizationResource{})
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("expected %v, got %v", tt.wantErr, err)
-			}
-		})
-	}
-}
-
-func TestAuthorizationServiceBuildAdapterActions(t *testing.T) {
-	tests := []struct {
-		name    string
-		roles   []domain.Role
-		appRole domain.ApplicationMemberRole
-		action  domain.AuthorizationAction
-		wantErr error
-	}{
-		{name: "super admin can manage adapters", roles: []domain.Role{domain.RoleSuperAdmin}, action: domain.ActionBuildAdapterManage},
-		{name: "platform admin can manage adapters", roles: []domain.Role{domain.RoleTenantAdmin}, action: domain.ActionBuildAdapterManage},
-		{name: "release admin cannot manage adapters", roles: []domain.Role{domain.RoleReleaseAdmin}, action: domain.ActionBuildAdapterManage, wantErr: domain.ErrForbidden},
-		{name: "owner cannot manage adapters", appRole: domain.ApplicationMemberRoleOwner, action: domain.ActionBuildAdapterManage, wantErr: domain.ErrForbidden},
-		{name: "owner can use adapters", appRole: domain.ApplicationMemberRoleOwner, action: domain.ActionBuildAdapterUse},
-		{name: "developer cannot use adapters", appRole: domain.ApplicationMemberRoleDeveloper, action: domain.ActionBuildAdapterUse, wantErr: domain.ErrForbidden},
-		{name: "plain user cannot use adapters", action: domain.ActionBuildAdapterUse, wantErr: domain.ErrForbidden},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			service := NewAuthorizationService(&fakeAuthorizationRepository{appRole: tt.appRole, globalRoles: tt.roles})
-			err := service.Authorize(context.Background(), "ou-user-1", tt.action, domain.AuthorizationResource{})
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("expected %v, got %v", tt.wantErr, err)
-			}
-		})
-	}
-}
-
-// 审计日志只有超级管理员、租户管理员和审计员能看；审计员没有其他权限。
-func TestAuthorizationServiceAuditView(t *testing.T) {
-	tests := []struct {
-		name    string
-		roles   []domain.Role
-		appRole domain.ApplicationMemberRole
-		action  domain.AuthorizationAction
-		wantErr error
-	}{
-		{name: "super admin can view audit logs", roles: []domain.Role{domain.RoleSuperAdmin}, action: domain.ActionAuditView},
-		{name: "tenant admin can view audit logs", roles: []domain.Role{domain.RoleTenantAdmin}, action: domain.ActionAuditView},
-		{name: "auditor can view audit logs", roles: []domain.Role{domain.RoleAuditor}, action: domain.ActionAuditView},
-		{name: "auditor cannot manage adapters", roles: []domain.Role{domain.RoleAuditor}, action: domain.ActionBuildAdapterManage, wantErr: domain.ErrForbidden},
-		{name: "release admin cannot view audit logs", roles: []domain.Role{domain.RoleReleaseAdmin}, action: domain.ActionAuditView, wantErr: domain.ErrForbidden},
-		{name: "owner cannot view audit logs", appRole: domain.ApplicationMemberRoleOwner, action: domain.ActionAuditView, wantErr: domain.ErrForbidden},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			service := NewAuthorizationService(&fakeAuthorizationRepository{appRole: tt.appRole, globalRoles: tt.roles})
-			err := service.Authorize(context.Background(), "ou-user-1", tt.action, domain.AuthorizationResource{})
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("expected %v, got %v", tt.wantErr, err)
-			}
-		})
-	}
+func (r *fakeAuthorizationRepository) ResolveRelease(context.Context, string) (domain.ResolvedResource, error) {
+	return r.resource, r.resolveErr
 }

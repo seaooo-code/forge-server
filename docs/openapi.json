@@ -75,43 +75,6 @@
         ],
         "type": "object"
       },
-      "ApplicationCapabilities": {
-        "properties": {
-          "canCreateBuild": {
-            "description": "Whether current user can create builds for this application.",
-            "type": "boolean"
-          },
-          "canEditApplication": {
-            "description": "Whether current user can edit this application.",
-            "type": "boolean"
-          },
-          "canManageMembers": {
-            "description": "Whether current user can manage this application members.",
-            "type": "boolean"
-          },
-          "canManageTestPlans": {
-            "description": "Whether current user can create and manage test plans for this application.",
-            "type": "boolean"
-          },
-          "canRelease": {
-            "description": "Whether current user can create or rollback releases for this application.",
-            "type": "boolean"
-          },
-          "canUpdateStatus": {
-            "description": "Whether current user can update this application status.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "canEditApplication",
-          "canManageMembers",
-          "canUpdateStatus",
-          "canCreateBuild",
-          "canRelease",
-          "canManageTestPlans"
-        ],
-        "type": "object"
-      },
       "ApplicationClientIntegration": {
         "properties": {
           "endpoint": {
@@ -211,12 +174,6 @@
             },
             "type": "array"
           },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/ApplicationMemberRequest"
-            },
-            "type": "array"
-          },
           "name": {
             "description": "Application display name.",
             "type": "string"
@@ -309,9 +266,6 @@
             "description": "Application key.",
             "type": "string"
           },
-          "capabilities": {
-            "$ref": "#/components/schemas/ApplicationCapabilities"
-          },
           "clientIntegration": {
             "$ref": "#/components/schemas/ApplicationClientIntegration"
           },
@@ -331,7 +285,7 @@
           },
           "members": {
             "items": {
-              "$ref": "#/components/schemas/ApplicationMember"
+              "$ref": "#/components/schemas/RoleBinding"
             },
             "type": "array"
           },
@@ -386,7 +340,6 @@
           "environments",
           "modules",
           "members",
-          "capabilities",
           "clientIntegration"
         ],
         "type": "object"
@@ -453,104 +406,6 @@
         },
         "required": [
           "environment"
-        ],
-        "type": "object"
-      },
-      "ApplicationMember": {
-        "properties": {
-          "avatarUrl": {
-            "description": "Member avatar url.",
-            "type": "string"
-          },
-          "email": {
-            "description": "Member email.",
-            "type": "string"
-          },
-          "id": {
-            "description": "Member id.",
-            "type": "string"
-          },
-          "name": {
-            "description": "Member name.",
-            "type": "string"
-          },
-          "role": {
-            "description": "Member role.",
-            "enum": [
-              "Owner",
-              "Developer",
-              "QA",
-              "Release"
-            ],
-            "type": "string"
-          },
-          "userId": {
-            "description": "Console user id.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "userId",
-          "name",
-          "email",
-          "avatarUrl",
-          "role"
-        ],
-        "type": "object"
-      },
-      "ApplicationMemberRequest": {
-        "properties": {
-          "role": {
-            "description": "Member role.",
-            "enum": [
-              "Owner",
-              "Developer",
-              "QA",
-              "Release"
-            ],
-            "type": "string"
-          },
-          "userId": {
-            "description": "Console user id to grant application role to.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "userId",
-          "role"
-        ],
-        "type": "object"
-      },
-      "ApplicationMemberRoleUpdateRequest": {
-        "properties": {
-          "role": {
-            "description": "Member role.",
-            "enum": [
-              "Owner",
-              "Developer",
-              "QA",
-              "Release"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "role"
-        ],
-        "type": "object"
-      },
-      "ApplicationMembersResponse": {
-        "properties": {
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/ApplicationMember"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "members"
         ],
         "type": "object"
       },
@@ -777,12 +632,6 @@
           "environments": {
             "items": {
               "$ref": "#/components/schemas/ApplicationEnvironmentRequest"
-            },
-            "type": "array"
-          },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/ApplicationMemberRequest"
             },
             "type": "array"
           },
@@ -1572,23 +1421,82 @@
           "activeTenant": {
             "$ref": "#/components/schemas/TenantSummary"
           },
-          "capabilities": {
-            "$ref": "#/components/schemas/TenantCapabilities"
+          "applicationPermissions": {
+            "additionalProperties": {
+              "description": "Permissions granted by application roles in this application.",
+              "items": {
+                "description": "Permission.",
+                "enum": [
+                  "application:create",
+                  "environment:manage",
+                  "storage:manage",
+                  "code_source:manage",
+                  "build_adapter:manage",
+                  "access_token:manage",
+                  "audit:view",
+                  "role:manage",
+                  "application:update",
+                  "application:status",
+                  "application:delete",
+                  "application:member:manage",
+                  "module:create",
+                  "module:update",
+                  "module:delete",
+                  "build:create",
+                  "release:create",
+                  "release:rollback",
+                  "release:protected",
+                  "test_plan:manage",
+                  "tenant:manage"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Permissions granted by application roles, keyed by application id. Tenant roles are not repeated here.",
+            "type": "object"
           },
           "homeTenant": {
             "$ref": "#/components/schemas/TenantSummary"
           },
-          "roles": {
-            "description": "Roles of the current user. SuperAdmin applies to every tenant, the others only to the home tenant.",
+          "permissions": {
+            "description": "Permissions in the current tenant from tenant roles. Application permissions here apply to every application. All permissions for SuperAdmin.",
             "items": {
-              "description": "Role.",
+              "description": "Permission.",
               "enum": [
-                "SuperAdmin",
-                "TenantAdmin",
-                "ReleaseAdmin",
-                "Auditor"
+                "application:create",
+                "environment:manage",
+                "storage:manage",
+                "code_source:manage",
+                "build_adapter:manage",
+                "access_token:manage",
+                "audit:view",
+                "role:manage",
+                "application:update",
+                "application:status",
+                "application:delete",
+                "application:member:manage",
+                "module:create",
+                "module:update",
+                "module:delete",
+                "build:create",
+                "release:create",
+                "release:rollback",
+                "release:protected",
+                "test_plan:manage",
+                "tenant:manage"
               ],
               "type": "string"
+            },
+            "type": "array"
+          },
+          "platformAdmin": {
+            "description": "Whether the user is SuperAdmin: every permission in every tenant, plus tenant:manage.",
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/SessionRole"
             },
             "type": "array"
           },
@@ -1600,8 +1508,10 @@
           }
         },
         "required": [
-          "capabilities",
+          "platformAdmin",
           "roles",
+          "permissions",
+          "applicationPermissions",
           "user",
           "homeTenant",
           "activeTenant",
@@ -2162,6 +2072,10 @@
       },
       "BuildRecord": {
         "properties": {
+          "applicationId": {
+            "description": "Application id, for matching session applicationPermissions.",
+            "type": "string"
+          },
           "applicationName": {
             "description": "Application display name used in artifact object keys.",
             "type": "string"
@@ -2251,6 +2165,10 @@
           "environmentName": {
             "description": "Environment display name used in artifact object keys.",
             "type": "string"
+          },
+          "environmentProtected": {
+            "description": "Current protected flag of the environment; releasing this build there also requires release:protected.",
+            "type": "boolean"
           },
           "errorMessage": {
             "description": "Build failure message. For canceled builds, who canceled it.",
@@ -2412,7 +2330,9 @@
         "required": [
           "id",
           "number",
+          "applicationId",
           "applicationName",
+          "environmentProtected",
           "moduleId",
           "moduleName",
           "environment",
@@ -3467,6 +3387,10 @@
             "description": "Environment display name.",
             "type": "string"
           },
+          "protected": {
+            "description": "Whether releasing, deactivating and rolling back in this environment also requires release:protected. See docs/permissions.md.",
+            "type": "boolean"
+          },
           "status": {
             "description": "Environment status.",
             "enum": [
@@ -3510,6 +3434,7 @@
           "storageConfigurationName",
           "allowTestPlans",
           "defaultUpdateMode",
+          "protected",
           "updatedAt"
         ],
         "type": "object"
@@ -3540,6 +3465,10 @@
           "name": {
             "description": "Environment display name.",
             "type": "string"
+          },
+          "protected": {
+            "description": "Whether the environment is protected. Defaults to true when omitted.",
+            "type": "boolean"
           },
           "status": {
             "description": "Environment status code.",
@@ -3611,6 +3540,10 @@
           "name": {
             "description": "Environment display name.",
             "type": "string"
+          },
+          "protected": {
+            "description": "Whether the environment is protected. Defaults to true when omitted.",
+            "type": "boolean"
           },
           "status": {
             "description": "Environment status code.",
@@ -4550,6 +4483,78 @@
         ],
         "type": "object"
       },
+      "PermissionInfo": {
+        "properties": {
+          "description": {
+            "description": "What the permission allows.",
+            "type": "string"
+          },
+          "group": {
+            "description": "Display group.",
+            "type": "string"
+          },
+          "key": {
+            "description": "Permission key, for example release:create.",
+            "enum": [
+              "application:create",
+              "environment:manage",
+              "storage:manage",
+              "code_source:manage",
+              "build_adapter:manage",
+              "access_token:manage",
+              "audit:view",
+              "role:manage",
+              "application:update",
+              "application:status",
+              "application:delete",
+              "application:member:manage",
+              "module:create",
+              "module:update",
+              "module:delete",
+              "build:create",
+              "release:create",
+              "release:rollback",
+              "release:protected",
+              "test_plan:manage"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "tenant: only in tenant roles; application: in both role scopes.",
+            "enum": [
+              "tenant",
+              "application"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "scope",
+          "group",
+          "name",
+          "description"
+        ],
+        "type": "object"
+      },
+      "PermissionsResponse": {
+        "properties": {
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "permissions"
+        ],
+        "type": "object"
+      },
       "PingResponse": {
         "properties": {
           "app": {
@@ -5144,6 +5149,10 @@
       },
       "ReleaseRecord": {
         "properties": {
+          "applicationId": {
+            "description": "Application id, for matching session applicationPermissions.",
+            "type": "string"
+          },
           "applicationName": {
             "description": "Application display name.",
             "type": "string"
@@ -5191,6 +5200,10 @@
           "environmentName": {
             "description": "Environment display name.",
             "type": "string"
+          },
+          "environmentProtected": {
+            "description": "Current protected flag of the environment; deactivating, rolling back or changing this release there also requires release:protected.",
+            "type": "boolean"
           },
           "expiresAt": {
             "description": "Expiration time of historical targeted gray releases, or empty otherwise.",
@@ -5278,6 +5291,8 @@
         },
         "required": [
           "id",
+          "applicationId",
+          "environmentProtected",
           "moduleId",
           "moduleName",
           "environment",
@@ -5582,6 +5597,488 @@
           "releases",
           "pagination",
           "summary"
+        ],
+        "type": "object"
+      },
+      "Role": {
+        "properties": {
+          "bindingCount": {
+            "description": "Number of grants in the current tenant, including expired ones.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "builtin": {
+            "description": "Builtin roles are defined in code and read only.",
+            "type": "boolean"
+          },
+          "description": {
+            "description": "Description.",
+            "type": "string"
+          },
+          "key": {
+            "description": "Builtin role key (TenantAdmin, ReleaseAdmin, Auditor, Owner, Developer, QA, Release) or custom role id (role-...).",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "Permissions of the role, in catalog order.",
+            "items": {
+              "description": "Permission.",
+              "enum": [
+                "application:create",
+                "environment:manage",
+                "storage:manage",
+                "code_source:manage",
+                "build_adapter:manage",
+                "access_token:manage",
+                "audit:view",
+                "role:manage",
+                "application:update",
+                "application:status",
+                "application:delete",
+                "application:member:manage",
+                "module:create",
+                "module:update",
+                "module:delete",
+                "build:create",
+                "release:create",
+                "release:rollback",
+                "release:protected",
+                "test_plan:manage",
+                "tenant:manage"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "description": "Role scope. Application permissions in a tenant role apply to every application.",
+            "enum": [
+              "tenant",
+              "application"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Last update time of a custom role; empty for builtin roles.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "scope",
+          "builtin",
+          "permissions",
+          "bindingCount",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "RoleBinding": {
+        "properties": {
+          "applicationId": {
+            "description": "Application id; empty for tenant grants.",
+            "type": "string"
+          },
+          "applicationName": {
+            "description": "Application name; empty for tenant grants.",
+            "type": "string"
+          },
+          "applicationSlug": {
+            "description": "Application slug; empty for tenant grants.",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "First grant time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "expired": {
+            "description": "Whether the grant has expired and no longer applies.",
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "description": "Expiry time (RFC3339); empty when permanent.",
+            "type": "string"
+          },
+          "grantedBy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RoleUser"
+              }
+            ],
+            "description": "Who granted it; null for bootstrap and migrated grants.",
+            "nullable": true
+          },
+          "id": {
+            "description": "Grant id.",
+            "type": "string"
+          },
+          "requestId": {
+            "description": "Role request id when source is request.",
+            "type": "string"
+          },
+          "roleKey": {
+            "description": "Role key.",
+            "type": "string"
+          },
+          "roleName": {
+            "description": "Role display name.",
+            "type": "string"
+          },
+          "roleScope": {
+            "description": "Role scope.",
+            "enum": [
+              "tenant",
+              "application"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "description": "How the grant was created.",
+            "enum": [
+              "direct",
+              "request",
+              "bootstrap",
+              "migration"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Last re-grant time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/RoleUser"
+          },
+          "userEmail": {
+            "description": "User email.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user",
+          "userEmail",
+          "roleKey",
+          "roleName",
+          "roleScope",
+          "applicationId",
+          "applicationSlug",
+          "applicationName",
+          "expiresAt",
+          "expired",
+          "source",
+          "requestId",
+          "grantedBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "RoleBindingRequest": {
+        "properties": {
+          "applicationId": {
+            "description": "Required for application roles; must be empty for tenant roles.",
+            "type": "string"
+          },
+          "durationDays": {
+            "description": "1-365 days from now; 0 or omitted means permanent. Re-granting the same role updates the expiry.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "roleKey": {
+            "description": "Role key.",
+            "type": "string"
+          },
+          "userId": {
+            "description": "User of the current tenant. Cannot be yourself.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "roleKey"
+        ],
+        "type": "object"
+      },
+      "RoleBindingsResponse": {
+        "properties": {
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/RoleBinding"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "bindings"
+        ],
+        "type": "object"
+      },
+      "RoleRequest": {
+        "properties": {
+          "applicationId": {
+            "description": "Application id; empty for tenant roles.",
+            "type": "string"
+          },
+          "applicationName": {
+            "description": "Application name.",
+            "type": "string"
+          },
+          "applicationSlug": {
+            "description": "Application slug.",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Submit time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "durationDays": {
+            "description": "Requested duration in days, counted from approval; 0 means permanent.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Request id.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the role is needed.",
+            "type": "string"
+          },
+          "requester": {
+            "$ref": "#/components/schemas/RoleUser"
+          },
+          "reviewComment": {
+            "description": "Review comment; required when rejected.",
+            "type": "string"
+          },
+          "reviewedAt": {
+            "description": "When it was approved, rejected or canceled (RFC3339); empty while pending.",
+            "type": "string"
+          },
+          "reviewer": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RoleUser"
+              }
+            ],
+            "description": "Who approved or rejected it; null while pending or when canceled.",
+            "nullable": true
+          },
+          "roleKey": {
+            "description": "Role key.",
+            "type": "string"
+          },
+          "roleName": {
+            "description": "Role display name.",
+            "type": "string"
+          },
+          "roleScope": {
+            "description": "Role scope.",
+            "enum": [
+              "tenant",
+              "application"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "Request status.",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "canceled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "requester",
+          "roleKey",
+          "roleName",
+          "roleScope",
+          "applicationId",
+          "applicationSlug",
+          "applicationName",
+          "reason",
+          "durationDays",
+          "status",
+          "reviewer",
+          "reviewComment",
+          "reviewedAt",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "RoleRequestBody": {
+        "properties": {
+          "description": {
+            "description": "At most 200 characters.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Unique in the tenant, at most 32 characters, different from builtin role names.",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "At least one. Application roles accept only application permissions.",
+            "items": {
+              "description": "Permission.",
+              "enum": [
+                "application:create",
+                "environment:manage",
+                "storage:manage",
+                "code_source:manage",
+                "build_adapter:manage",
+                "access_token:manage",
+                "audit:view",
+                "role:manage",
+                "application:update",
+                "application:status",
+                "application:delete",
+                "application:member:manage",
+                "module:create",
+                "module:update",
+                "module:delete",
+                "build:create",
+                "release:create",
+                "release:rollback",
+                "release:protected",
+                "test_plan:manage",
+                "tenant:manage"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "description": "Required on create; ignored on update (scope cannot change).",
+            "enum": [
+              "tenant",
+              "application"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "type": "object"
+      },
+      "RoleRequestCreateRequest": {
+        "properties": {
+          "applicationId": {
+            "description": "Required for application roles; must be empty for tenant roles.",
+            "type": "string"
+          },
+          "durationDays": {
+            "description": "1-365 days counted from approval; 0 or omitted means permanent.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "At most 500 characters.",
+            "type": "string"
+          },
+          "roleKey": {
+            "description": "Role key.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "roleKey",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RoleRequestsResponse": {
+        "properties": {
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/RoleRequest"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "requests"
+        ],
+        "type": "object"
+      },
+      "RoleReviewRequest": {
+        "properties": {
+          "comment": {
+            "description": "Review comment, at most 500 characters. Required when rejecting.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RoleUser": {
+        "properties": {
+          "avatarUrl": {
+            "description": "Avatar URL.",
+            "type": "string"
+          },
+          "id": {
+            "description": "User id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "User name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "avatarUrl"
+        ],
+        "type": "object"
+      },
+      "RolesResponse": {
+        "properties": {
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles"
+        ],
+        "type": "object"
+      },
+      "SessionRole": {
+        "properties": {
+          "expiresAt": {
+            "description": "Expiry time (RFC3339); omitted when permanent.",
+            "type": "string"
+          },
+          "key": {
+            "description": "Role key.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Role display name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
         ],
         "type": "object"
       },
@@ -6129,78 +6626,6 @@
           "sortOrder",
           "createdAt",
           "updatedAt"
-        ],
-        "type": "object"
-      },
-      "TenantCapabilities": {
-        "properties": {
-          "canCreateApplication": {
-            "description": "Whether current user can create applications.",
-            "type": "boolean"
-          },
-          "canCreateBuild": {
-            "description": "Whether current user can create builds globally.",
-            "type": "boolean"
-          },
-          "canCreateRelease": {
-            "description": "Whether current user can create or rollback releases globally.",
-            "type": "boolean"
-          },
-          "canManageAccessTokens": {
-            "description": "Whether current user can manage artifact access tokens.",
-            "type": "boolean"
-          },
-          "canManageApplications": {
-            "description": "Whether current user can manage applications globally.",
-            "type": "boolean"
-          },
-          "canManageBuildAdapters": {
-            "description": "Whether current user can create, edit, disable and enable build adapters.",
-            "type": "boolean"
-          },
-          "canManageCodeSources": {
-            "description": "Whether current user can manage code source integrations.",
-            "type": "boolean"
-          },
-          "canManageEnvironments": {
-            "description": "Whether current user can manage environments.",
-            "type": "boolean"
-          },
-          "canManageModules": {
-            "description": "Whether current user can manage modules globally.",
-            "type": "boolean"
-          },
-          "canManageStorage": {
-            "description": "Whether current user can manage storage configurations.",
-            "type": "boolean"
-          },
-          "canManageTenants": {
-            "description": "Whether current user can manage tenants and switch into them (SuperAdmin only).",
-            "type": "boolean"
-          },
-          "canManageTestPlans": {
-            "description": "Whether current user can manage test plans of every application.",
-            "type": "boolean"
-          },
-          "canViewAuditLogs": {
-            "description": "Whether current user can view the audit logs of the current tenant (SuperAdmin, TenantAdmin, Auditor).",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "canCreateApplication",
-          "canManageApplications",
-          "canManageModules",
-          "canCreateBuild",
-          "canCreateRelease",
-          "canManageCodeSources",
-          "canManageStorage",
-          "canManageEnvironments",
-          "canManageAccessTokens",
-          "canManageBuildAdapters",
-          "canManageTenants",
-          "canManageTestPlans",
-          "canViewAuditLogs"
         ],
         "type": "object"
       },
@@ -7977,309 +8402,6 @@
           }
         },
         "summary": "Check application delete dependencies",
-        "tags": [
-          "Applications"
-        ]
-      }
-    },
-    "/api/v1/applications/{slug}/members": {
-      "get": {
-        "operationId": "listApplicationMembers",
-        "parameters": [
-          {
-            "description": "Immutable application slug.",
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "description": "Application slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplicationMembersResponse"
-                }
-              }
-            },
-            "description": "Application members."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Application not found."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server error."
-          }
-        },
-        "summary": "List application members",
-        "tags": [
-          "Applications"
-        ]
-      },
-      "post": {
-        "operationId": "upsertApplicationMember",
-        "parameters": [
-          {
-            "description": "Immutable application slug.",
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "description": "Application slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApplicationMemberRequest"
-              }
-            }
-          },
-          "description": "Application member payload.",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplicationMember"
-                }
-              }
-            },
-            "description": "Application member was added or updated."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Invalid member request."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Current user cannot manage application members."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Application not found."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server error."
-          }
-        },
-        "summary": "Add or update application member",
-        "tags": [
-          "Applications"
-        ]
-      }
-    },
-    "/api/v1/applications/{slug}/members/{userId}": {
-      "delete": {
-        "operationId": "deleteApplicationMember",
-        "parameters": [
-          {
-            "description": "Immutable application slug.",
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "description": "Application slug.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Console user id of the application member.",
-            "in": "path",
-            "name": "userId",
-            "required": true,
-            "schema": {
-              "description": "Application member user id.",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Application member was removed."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Invalid member request or application last owner."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Current user cannot manage application members."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Application member or application not found."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server error."
-          }
-        },
-        "summary": "Remove application member",
-        "tags": [
-          "Applications"
-        ]
-      },
-      "patch": {
-        "operationId": "updateApplicationMember",
-        "parameters": [
-          {
-            "description": "Immutable application slug.",
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "description": "Application slug.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Console user id of the application member.",
-            "in": "path",
-            "name": "userId",
-            "required": true,
-            "schema": {
-              "description": "Application member user id.",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApplicationMemberRoleUpdateRequest"
-              }
-            }
-          },
-          "description": "Application member role payload.",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplicationMember"
-                }
-              }
-            },
-            "description": "Application member was updated."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Invalid member request."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Current user cannot manage application members."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Application member or application not found."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server error."
-          }
-        },
-        "summary": "Update application member role",
         "tags": [
           "Applications"
         ]
@@ -14562,6 +14684,37 @@
         ]
       }
     },
+    "/api/v1/permissions": {
+      "get": {
+        "operationId": "listPermissions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionsResponse"
+                }
+              }
+            },
+            "description": "Permissions in display order."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          }
+        },
+        "summary": "List the permission catalog",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
     "/api/v1/ping": {
       "get": {
         "operationId": "ping",
@@ -15600,6 +15753,966 @@
         "summary": "Resume staged rollout",
         "tags": [
           "Releases"
+        ]
+      }
+    },
+    "/api/v1/role-bindings": {
+      "get": {
+        "operationId": "listRoleBindings",
+        "parameters": [
+          {
+            "description": "Application grants of this application; omit for tenant grants.",
+            "in": "query",
+            "name": "applicationId",
+            "schema": {
+              "description": "Application id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only grants of this user.",
+            "in": "query",
+            "name": "userId",
+            "schema": {
+              "description": "User id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleBindingsResponse"
+                }
+              }
+            },
+            "description": "Grants, oldest first, including expired ones."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "List role grants",
+        "tags": [
+          "Roles"
+        ]
+      },
+      "post": {
+        "operationId": "grantRole",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleBindingRequest"
+              }
+            }
+          },
+          "description": "Grant.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleBinding"
+                }
+              }
+            },
+            "description": "The grant."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"invalid role binding request\" or \"cannot grant role to yourself\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Tenant roles require role:manage; application roles require application:member:manage on the application."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Grant a role",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/role-bindings/{id}": {
+      "delete": {
+        "operationId": "revokeRoleBinding",
+        "parameters": [
+          {
+            "description": "Grant id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Grant id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Same permission as granting; revoking your own grant needs none."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role binding not found\"."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"application must keep a permanent owner\"."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Revoke a role grant",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/role-requests": {
+      "get": {
+        "operationId": "listRoleRequests",
+        "parameters": [
+          {
+            "description": "mine (default): my requests; review: requests the current user can approve, pending only unless status is given.",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "description": "View.",
+              "enum": [
+                "",
+                "mine",
+                "review"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by status.",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Status.",
+              "enum": [
+                "",
+                "pending",
+                "approved",
+                "rejected",
+                "canceled"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRequestsResponse"
+                }
+              }
+            },
+            "description": "Latest first, at most 500."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"invalid role request\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "List role requests",
+        "tags": [
+          "Roles"
+        ]
+      },
+      "post": {
+        "operationId": "createRoleRequest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleRequestCreateRequest"
+              }
+            }
+          },
+          "description": "Role request.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRequest"
+                }
+              }
+            },
+            "description": "Submitted request."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"invalid role request\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role request conflict\": a pending request exists, or the role is already granted permanently."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Request a role",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/role-requests/{id}/approve": {
+      "post": {
+        "operationId": "approveRoleRequest",
+        "parameters": [
+          {
+            "description": "Role request id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Role request id.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleReviewRequest"
+              }
+            }
+          },
+          "description": "Review.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRequest"
+                }
+              }
+            },
+            "description": "Approved; the grant is written in the same transaction, expiry counted from now."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"invalid role request\" (rejecting needs a comment) or \"cannot grant role to yourself\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Same permission as granting the role."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role request not found\"."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role request is not pending\"."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Approve a role request",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/role-requests/{id}/cancel": {
+      "post": {
+        "operationId": "cancelRoleRequest",
+        "parameters": [
+          {
+            "description": "Role request id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Role request id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRequest"
+                }
+              }
+            },
+            "description": "Canceled."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only the requester can cancel."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role request not found\"."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role request is not pending\"."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Cancel my role request",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/role-requests/{id}/reject": {
+      "post": {
+        "operationId": "rejectRoleRequest",
+        "parameters": [
+          {
+            "description": "Role request id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Role request id.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleReviewRequest"
+              }
+            }
+          },
+          "description": "Review.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRequest"
+                }
+              }
+            },
+            "description": "Rejected."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"invalid role request\" (rejecting needs a comment) or \"cannot grant role to yourself\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Same permission as granting the role."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role request not found\"."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role request is not pending\"."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Reject a role request",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/roles": {
+      "get": {
+        "operationId": "listRoles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolesResponse"
+                }
+              }
+            },
+            "description": "Builtin roles first, then custom roles of the current tenant."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "List builtin and custom roles",
+        "tags": [
+          "Roles"
+        ]
+      },
+      "post": {
+        "operationId": "createRole",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleRequestBody"
+              }
+            }
+          },
+          "description": "Custom role.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            },
+            "description": "Created role."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"invalid role request\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Requires role:manage."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role name already exists\"."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Create a custom role",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/roles/{key}": {
+      "delete": {
+        "operationId": "deleteRole",
+        "parameters": [
+          {
+            "description": "Custom role id (role-...).",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Custom role id (role-...).",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"builtin role is read only\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Requires role:manage."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role not found\"."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role in use\": the role still has grants or pending requests."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Delete a custom role",
+        "tags": [
+          "Roles"
+        ]
+      },
+      "patch": {
+        "operationId": "updateRole",
+        "parameters": [
+          {
+            "description": "Custom role id (role-...).",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Custom role id (role-...).",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleRequestBody"
+              }
+            }
+          },
+          "description": "Custom role.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            },
+            "description": "Updated role. New permissions apply to every holder immediately."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"invalid role request\" or \"builtin role is read only\"."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Console session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Requires role:manage."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role not found\"."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"role name already exists\"."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Update a custom role",
+        "tags": [
+          "Roles"
         ]
       }
     },
@@ -17951,6 +19064,10 @@
     {
       "description": "Test plans: per-requirement sets of module builds delivered to a list of client user ids.",
       "name": "TestPlans"
+    },
+    {
+      "description": "Permission catalog, roles, role grants and role requests. See docs/permissions.md.",
+      "name": "Roles"
     }
   ]
 }

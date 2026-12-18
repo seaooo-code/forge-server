@@ -29,7 +29,9 @@ type Environment struct {
 	AllowTestPlans bool
 	// DefaultUpdateMode 是新建发布不指定生效方式时使用的值，见 docs/client-protocol.md。
 	DefaultUpdateMode UpdateMode
-	UpdatedAt         time.Time
+	// Protected 表示在该环境发布、回滚还需要 release:protected，见 docs/permissions.md。
+	Protected bool
+	UpdatedAt time.Time
 }
 
 type EnvironmentInput struct {
@@ -41,6 +43,7 @@ type EnvironmentInput struct {
 	StorageConfigurationID string
 	AllowTestPlans         bool
 	DefaultUpdateMode      UpdateMode
+	Protected              bool
 }
 
 func (s EnvironmentStatus) Label() string {

@@ -89,7 +89,7 @@ func (h notificationHandler) authorize(c echo.Context) (string, error) {
 	if h.service == nil {
 		return "", c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "notification service unavailable"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionApplicationUpdate, domain.AuthorizationResource{ApplicationSlug: c.Param("slug")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionApplicationUpdate, domain.AuthorizationResource{ApplicationSlug: c.Param("slug")}); err != nil {
 		return "", err
 	}
 	session, ok := consoleSession(c)

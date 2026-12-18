@@ -131,7 +131,7 @@ func consoleSession(c echo.Context) (domain.ConsoleSession, bool) {
 	return session, ok
 }
 
-func authorizeCurrentUser(c echo.Context, service AuthorizationService, action domain.AuthorizationAction, resource domain.AuthorizationResource) error {
+func authorizeCurrentUser(c echo.Context, service AuthorizationService, action domain.Permission, resource domain.AuthorizationResource) error {
 	if service == nil {
 		return writeErrorResponse(c, http.StatusForbidden, "forbidden")
 	}

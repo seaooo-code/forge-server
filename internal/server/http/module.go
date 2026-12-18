@@ -204,7 +204,7 @@ func (h moduleHandler) branches(c echo.Context) error {
 	if h.service == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "module service unavailable"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildCreate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildCreate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
 		return err
 	}
 
@@ -223,7 +223,7 @@ func (h moduleHandler) branchCommit(c echo.Context) error {
 	if h.service == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "module service unavailable"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildCreate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildCreate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
 		return err
 	}
 
@@ -280,7 +280,7 @@ func (h moduleHandler) create(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid module request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionModuleCreate, domain.AuthorizationResource{ApplicationID: input.ApplicationID}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionModuleCreate, domain.AuthorizationResource{ApplicationID: input.ApplicationID}); err != nil {
 		return err
 	}
 
@@ -308,7 +308,7 @@ func (h moduleHandler) update(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid module request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionModuleUpdate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionModuleUpdate, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
 		return err
 	}
 
@@ -325,7 +325,7 @@ func (h moduleHandler) delete(c echo.Context) error {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "module service unavailable"})
 	}
 
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionModuleDelete, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionModuleDelete, domain.AuthorizationResource{ModuleID: c.Param("id")}); err != nil {
 		return err
 	}
 	if err := h.service.DeleteModule(c.Request().Context(), c.Param("id")); err != nil {

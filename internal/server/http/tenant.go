@@ -54,7 +54,7 @@ func (h tenantHandler) list(c echo.Context) error {
 	if h.service == nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "tenant service unavailable"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionTenantManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionTenantManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	tenants, err := h.service.ListTenants(c.Request().Context())
@@ -76,7 +76,7 @@ func (h tenantHandler) create(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid tenant request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionTenantManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionTenantManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	tenant, err := h.service.CreateTenant(c.Request().Context(), input)
@@ -94,7 +94,7 @@ func (h tenantHandler) update(c echo.Context) error {
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid tenant request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionTenantManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionTenantManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	tenant, err := h.service.UpdateTenant(c.Request().Context(), c.Param("id"), input)

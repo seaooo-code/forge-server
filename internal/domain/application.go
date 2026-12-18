@@ -10,7 +10,6 @@ var (
 	ErrApplicationNotFound     = errors.New("application not found")
 	ErrApplicationSlugConflict = errors.New("application slug already exists")
 	ErrApplicationInUse        = errors.New("application is referenced by modules")
-	ErrApplicationLastOwner    = errors.New("application last owner")
 	ErrInvalidApplicationInput = errors.New("invalid application request")
 )
 
@@ -28,15 +27,6 @@ const (
 	ApplicationEnvironmentStatusHealthy     ApplicationEnvironmentStatus = "healthy"
 	ApplicationEnvironmentStatusGray        ApplicationEnvironmentStatus = "gray"
 	ApplicationEnvironmentStatusMaintenance ApplicationEnvironmentStatus = "maintenance"
-)
-
-type ApplicationMemberRole string
-
-const (
-	ApplicationMemberRoleOwner     ApplicationMemberRole = "Owner"
-	ApplicationMemberRoleDeveloper ApplicationMemberRole = "Developer"
-	ApplicationMemberRoleQA        ApplicationMemberRole = "QA"
-	ApplicationMemberRoleRelease   ApplicationMemberRole = "Release"
 )
 
 type Application struct {
@@ -85,15 +75,6 @@ type ApplicationEnvironmentBinding struct {
 	Status      ApplicationEnvironmentStatus
 }
 
-type ApplicationMember struct {
-	AvatarURL string
-	Email     string
-	ID        string
-	Name      string
-	Role      ApplicationMemberRole
-	UserID    string
-}
-
 type ApplicationModule struct {
 	CommonModuleID   string
 	CommonModuleName string
@@ -127,31 +108,26 @@ type ClientIntegrationInfo struct {
 }
 
 type ApplicationDetail struct {
-	Application       Application
-	ID                string
-	AppKey            string
-	Slug              string
-	Name              string
-	Description       string
-	OwnerUserID       string
-	Owner             string
-	OwnerEmail        string
-	OwnerAvatarURL    string
-	Metrics           []ApplicationDetailMetric
-	Environments      []ApplicationEnvironmentBinding
-	Modules           []ApplicationModule
-	Members           []ApplicationMember
-	Capabilities      ApplicationCapabilities
+	Application    Application
+	ID             string
+	AppKey         string
+	Slug           string
+	Name           string
+	Description    string
+	OwnerUserID    string
+	Owner          string
+	OwnerEmail     string
+	OwnerAvatarURL string
+	Metrics        []ApplicationDetailMetric
+	Environments   []ApplicationEnvironmentBinding
+	Modules        []ApplicationModule
+	// Members 是该应用的应用级授权，见 docs/permissions.md。
+	Members           []RoleBinding
 	ClientIntegration ClientIntegrationInfo
 }
 
 type ApplicationEnvironmentInput struct {
 	Environment string
-}
-
-type ApplicationMemberInput struct {
-	Role   ApplicationMemberRole
-	UserID string
 }
 
 type ApplicationInput struct {
@@ -162,7 +138,6 @@ type ApplicationInput struct {
 	Description  string
 	Status       ApplicationStatus
 	Environments []ApplicationEnvironmentInput
-	Members      []ApplicationMemberInput
 }
 
 type ApplicationOptionItem struct {
@@ -247,15 +222,6 @@ func IsValidApplicationSlug(slug string) bool {
 func IsValidApplicationStatus(status ApplicationStatus) bool {
 	switch status {
 	case ApplicationStatusRunning, ApplicationStatusMaintenance, ApplicationStatusOffline:
-		return true
-	default:
-		return false
-	}
-}
-
-func IsValidApplicationMemberRole(role ApplicationMemberRole) bool {
-	switch role {
-	case ApplicationMemberRoleOwner, ApplicationMemberRoleDeveloper, ApplicationMemberRoleQA, ApplicationMemberRoleRelease:
 		return true
 	default:
 		return false

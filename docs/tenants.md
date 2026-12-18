@@ -43,6 +43,8 @@
 
 ### 2.4 角色
 
+> 2026-12-17 起由 `docs/permissions.md` 取代：`user_roles` 拆成 `platform_admins` 和 `role_bindings`，不再自动授予租户管理员。下面是当时的设计。
+
 - `user_roles(user_id, role)` 取代 `global_role_assignments`。角色为：
   - `SuperAdmin`：平台级。管理租户，可以进入任意租户，在任意租户内拥有全部权限。
   - `TenantAdmin`（原 `PlatformAdmin`）、`ReleaseAdmin`、`Auditor`：只在用户所属租户内生效。

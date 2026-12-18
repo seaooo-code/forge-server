@@ -186,7 +186,7 @@ func TestListCodeSourceConnectionsRequiresUsePermission(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rec.Code, rec.Body.String())
 	}
-	if authorization.lastAction != domain.ActionCodeSourceUse || service.lastFilters.Provider != domain.CodeSourceProviderGitLab {
+	if authorization.lastAction != domain.PermissionCodeSourceUse || service.lastFilters.Provider != domain.CodeSourceProviderGitLab {
 		t.Fatalf("unexpected authorization or filters: %q %+v", authorization.lastAction, service.lastFilters)
 	}
 	var response codeSourceConnectionsResponse
@@ -196,7 +196,7 @@ func TestListCodeSourceConnectionsRequiresUsePermission(t *testing.T) {
 	}
 
 	serveCodeSourceRequest(e, http.MethodPost, "/api/v1/code-source-connections/code-source-1/verify", nil, true)
-	if authorization.lastAction != domain.ActionCodeSourceManage {
+	if authorization.lastAction != domain.PermissionCodeSourceManage {
 		t.Fatalf("expected verify to require manage permission, got %q", authorization.lastAction)
 	}
 }
@@ -299,10 +299,10 @@ func testHTTPCodeSourceConnection() domain.CodeSourceConnection {
 
 type recordingAuthorizationService struct {
 	fakeAuthorizationService
-	lastAction domain.AuthorizationAction
+	lastAction domain.Permission
 }
 
-func (s *recordingAuthorizationService) Authorize(_ context.Context, _ string, action domain.AuthorizationAction, _ domain.AuthorizationResource) error {
+func (s *recordingAuthorizationService) Authorize(_ context.Context, _ string, action domain.Permission, _ domain.AuthorizationResource) error {
 	s.lastAction = action
 	return nil
 }

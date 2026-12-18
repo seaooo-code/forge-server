@@ -78,16 +78,19 @@ func TestIntegrationTenantLifecycle(t *testing.T) {
 		t.Fatalf("expected identity of another tenant rejected, got %v", err)
 	}
 
-	// 首个登录用户补 SuperAdmin 和本租户 TenantAdmin，重复调用不重复授予。
-	if err := users.BootstrapUserRoles(ctx, user); err != nil {
-		t.Fatalf("bootstrap roles: %v", err)
+	// 平台还没有 SuperAdmin 时首个登录用户成为 SuperAdmin，重复调用不重复授予；不再自动授予租户管理员。
+	if err := users.BootstrapPlatformAdmin(ctx, user); err != nil {
+		t.Fatalf("bootstrap platform admin: %v", err)
 	}
-	if err := users.BootstrapUserRoles(ctx, user); err != nil {
-		t.Fatalf("bootstrap roles twice: %v", err)
+	if err := users.BootstrapPlatformAdmin(ctx, user); err != nil {
+		t.Fatalf("bootstrap platform admin twice: %v", err)
 	}
-	roles, err := users.ListUserRoles(ctx, user.ID)
-	if err != nil || len(roles) != 2 {
-		t.Fatalf("expected super admin and tenant admin, got %v err=%v", roles, err)
+	if admin, err := users.IsPlatformAdmin(ctx, user.ID); err != nil || !admin {
+		t.Fatalf("expected super admin, got %v err=%v", admin, err)
+	}
+	var tenantRoles int
+	if err := pool.QueryRow(ctx, `select count(*) from role_bindings where user_id = $1`, user.ID).Scan(&tenantRoles); err != nil || tenantRoles != 0 {
+		t.Fatalf("expected no automatic tenant roles, got %d err=%v", tenantRoles, err)
 	}
 
 	now := time.Now()

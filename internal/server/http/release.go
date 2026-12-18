@@ -84,29 +84,31 @@ type releaseBuildResponse struct {
 }
 
 type releaseRecordResponse struct {
-	ApplicationName string               `json:"applicationName"`
-	ArtifactKey     string               `json:"artifactKey"`
-	ArtifactURL     string               `json:"artifactUrl"`
-	Build           releaseBuildResponse `json:"build"`
-	BuildRecordID   string               `json:"buildRecordId"`
-	Channel         string               `json:"channel"`
-	CreatedAt       string               `json:"createdAt"`
-	CreatedBy       string               `json:"createdBy"`
-	CreatedByUserID string               `json:"createdByUserId"`
-	Description     string               `json:"description"`
-	Environment     string               `json:"environment"`
-	EnvironmentName string               `json:"environmentName"`
-	ID              string               `json:"id"`
-	ModuleID        string               `json:"moduleId"`
-	ModuleName      string               `json:"moduleName"`
-	ReleaseType     string               `json:"releaseType"`
-	RuntimeVersion  string               `json:"runtimeVersion"`
-	GrayStrategy    string               `json:"grayStrategy"`
-	GrayPercentage  int                  `json:"grayPercentage"`
-	UpdateMode      string               `json:"updateMode"`
-	ExpiresAt       string               `json:"expiresAt"`
-	Status          string               `json:"status"`
-	HealthStatus    string               `json:"healthStatus"`
+	ApplicationID        string               `json:"applicationId"`
+	ApplicationName      string               `json:"applicationName"`
+	EnvironmentProtected bool                 `json:"environmentProtected"`
+	ArtifactKey          string               `json:"artifactKey"`
+	ArtifactURL          string               `json:"artifactUrl"`
+	Build                releaseBuildResponse `json:"build"`
+	BuildRecordID        string               `json:"buildRecordId"`
+	Channel              string               `json:"channel"`
+	CreatedAt            string               `json:"createdAt"`
+	CreatedBy            string               `json:"createdBy"`
+	CreatedByUserID      string               `json:"createdByUserId"`
+	Description          string               `json:"description"`
+	Environment          string               `json:"environment"`
+	EnvironmentName      string               `json:"environmentName"`
+	ID                   string               `json:"id"`
+	ModuleID             string               `json:"moduleId"`
+	ModuleName           string               `json:"moduleName"`
+	ReleaseType          string               `json:"releaseType"`
+	RuntimeVersion       string               `json:"runtimeVersion"`
+	GrayStrategy         string               `json:"grayStrategy"`
+	GrayPercentage       int                  `json:"grayPercentage"`
+	UpdateMode           string               `json:"updateMode"`
+	ExpiresAt            string               `json:"expiresAt"`
+	Status               string               `json:"status"`
+	HealthStatus         string               `json:"healthStatus"`
 	// Rollout 是比例灰度的放量计划，没有计划时为 null。
 	Rollout   *releaseRolloutResponse `json:"rollout"`
 	UpdatedAt string                  `json:"updatedAt"`
@@ -196,7 +198,7 @@ func (h releaseHandler) create(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid release request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionReleaseCreate, domain.AuthorizationResource{BuildRecordID: request.BuildRecordID}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionReleaseCreate, domain.AuthorizationResource{BuildRecordID: request.BuildRecordID}); err != nil {
 		return err
 	}
 
@@ -242,7 +244,7 @@ func (h releaseHandler) updateGrayPercentage(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid release request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionReleaseCreate, domain.AuthorizationResource{ReleaseID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionReleaseCreate, domain.AuthorizationResource{ReleaseID: c.Param("id")}); err != nil {
 		return err
 	}
 
@@ -297,7 +299,7 @@ type userRefJSON struct {
 
 // releaseActor 校验当前用户对发布有回滚权限（停用和回滚共用 release:rollback），返回操作人。
 func (h releaseHandler) releaseActor(c echo.Context) (string, error) {
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionReleaseRollback, domain.AuthorizationResource{ReleaseID: c.Param("id")}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionReleaseRollback, domain.AuthorizationResource{ReleaseID: c.Param("id")}); err != nil {
 		return "", err
 	}
 	session, ok := consoleSession(c)
@@ -418,7 +420,7 @@ func (h releaseHandler) rolloutAction(action func(ReleaseService, context.Contex
 		if h.service == nil {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "release service unavailable"})
 		}
-		if err := authorizeCurrentUser(c, h.authService, domain.ActionReleaseCreate, domain.AuthorizationResource{ReleaseID: c.Param("id")}); err != nil {
+		if err := authorizeCurrentUser(c, h.authService, domain.PermissionReleaseCreate, domain.AuthorizationResource{ReleaseID: c.Param("id")}); err != nil {
 			return err
 		}
 		session, _ := consoleSession(c)
@@ -498,9 +500,11 @@ func newReleaseRecordResponses(records []domain.ReleaseRecord) []releaseRecordRe
 
 func newReleaseRecordResponse(record domain.ReleaseRecord) releaseRecordResponse {
 	return releaseRecordResponse{
-		ApplicationName: record.ApplicationName,
-		ArtifactKey:     record.ArtifactKey,
-		ArtifactURL:     record.ArtifactURL,
+		ApplicationID:        record.ApplicationID,
+		ApplicationName:      record.ApplicationName,
+		EnvironmentProtected: record.EnvironmentProtected,
+		ArtifactKey:          record.ArtifactKey,
+		ArtifactURL:          record.ArtifactURL,
 		Build: releaseBuildResponse{
 			Number:           record.Build.Number,
 			Branch:           record.Build.Branch,

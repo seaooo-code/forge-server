@@ -133,7 +133,8 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	if setupToken != "" {
 		logger.Warn("platform not initialized: open the console and enter this setup token to add the first tenant", "setupToken", setupToken)
 	}
-	feishuAuthService := service.NewFeishuAuthService(feishuClient, userRepository, tenantService)
+	feishuAuthService := service.NewFeishuAuthService(feishuClient, userRepository, tenantService, authorizationService)
+	roleService := service.NewRoleService(postgres.NewRoleRepository(postgresPool), authorizationService)
 	feishuContactService := service.NewFeishuContactService(feishuClient, userRepository)
 	// 通知通道的 Webhook 和签名密钥用 FORGE_SECRET_KEY 加密，投递由 API 进程里的 dispatcher 发送。
 	notificationService := service.NewNotificationService(
@@ -159,6 +160,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		ArtifactService:            artifactService,
 		ArtifactAccessTokenService: artifactAccessTokenService,
 		AuthorizationService:       authorizationService,
+		RoleService:                roleService,
 		BuildService:               buildService,
 		BuildQueueService:          buildService,
 		BuildAdapterService:        buildAdapterService,

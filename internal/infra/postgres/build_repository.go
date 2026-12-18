@@ -274,7 +274,7 @@ func (r *BuildRepository) createBuildRecord(ctx context.Context, tx pgx.Tx, id s
 		),
 		selected_environment as (
 			-- 环境编码只在租户内唯一，按模块所属租户解析。
-			select e.id, e.code, e.name, e.storage_configuration_id
+			select e.id, e.code, e.name, e.storage_configuration_id, e.protected
 			from environments e
 			join selected_module m on m.tenant_id = e.tenant_id
 			where e.code = $3
@@ -702,6 +702,7 @@ func buildRecordSelectSQL(buildRecordSourceSQL string, extraJoinSQL string) stri
 		select
 			br.id,
 			br.number,
+			a.id as application_id,
 			a.slug as application_slug,
 			a.name as application_name,
 			br.module_id,
@@ -710,6 +711,7 @@ func buildRecordSelectSQL(buildRecordSourceSQL string, extraJoinSQL string) stri
 			coalesce(m.common_module_id, '') as common_module_id,
 			e.code as environment_code,
 			e.name as environment_name,
+			e.protected as environment_protected,
 			csc.provider as code_source_provider,
 			m.code_source_connection_id,
 			m.external_repository_id,
@@ -801,6 +803,7 @@ func scanBuildRecord(row buildRecordRow, secrets SecretBox) (domain.BuildRecord,
 	if err := row.Scan(
 		&record.ID,
 		&record.Number,
+		&record.ApplicationID,
 		&record.ApplicationSlug,
 		&record.ApplicationName,
 		&record.ModuleID,
@@ -809,6 +812,7 @@ func scanBuildRecord(row buildRecordRow, secrets SecretBox) (domain.BuildRecord,
 		&record.CommonModuleID,
 		&record.Environment,
 		&record.EnvironmentName,
+		&record.EnvironmentProtected,
 		&record.CodeSourceProvider,
 		&record.Repository.ConnectionID,
 		&record.Repository.ExternalRepositoryID,

@@ -54,26 +54,6 @@ func TestApplicationServiceRejectsSlugChangeOnUpdate(t *testing.T) {
 	}
 }
 
-func TestApplicationServiceDoesNotCreateImplicitOwnerMember(t *testing.T) {
-	repository := fakeApplicationRepository{}
-	service := NewApplicationService(&repository)
-
-	input := validApplicationInput("mi-car-global")
-	input.Members = nil
-
-	_, err := service.CreateApplication(context.Background(), input)
-	if err != nil {
-		t.Fatalf("create application: %v", err)
-	}
-
-	if len(repository.lastCreateInput.Members) != 0 {
-		t.Fatalf("expected no implicit members, got %#v", repository.lastCreateInput.Members)
-	}
-	if repository.lastCreateInput.OwnerUserID != "ou-li-ming" {
-		t.Fatalf("expected owner profile, got %#v", repository.lastCreateInput)
-	}
-}
-
 func TestApplicationServiceReturnsSummary(t *testing.T) {
 	repository := fakeApplicationRepository{
 		applications: []domain.Application{
@@ -249,22 +229,6 @@ func TestApplicationServiceDeletesAfterDependencyCheck(t *testing.T) {
 	}
 }
 
-func TestApplicationServicePropagatesLastOwnerDeleteRejection(t *testing.T) {
-	repository := fakeApplicationRepository{
-		detail:          testApplicationDetail("mi-car", domain.ApplicationStatusRunning),
-		deleteMemberErr: domain.ErrApplicationLastOwner,
-	}
-	service := NewApplicationService(&repository)
-
-	err := service.DeleteApplicationMember(context.Background(), "mi-car", "ou-li-ming")
-	if !errors.Is(err, domain.ErrApplicationLastOwner) {
-		t.Fatalf("expected application last owner, got %v", err)
-	}
-	if repository.deleteMemberCalls != 1 {
-		t.Fatalf("expected delete member call, got %d", repository.deleteMemberCalls)
-	}
-}
-
 type fakeApplicationRepository struct {
 	applications      []domain.Application
 	deleteCheck       domain.ApplicationDeleteCheck
@@ -277,8 +241,6 @@ type fakeApplicationRepository struct {
 	updateStatusCalls int
 	deleteCheckCalls  int
 	deleteCalls       int
-	deleteMemberCalls int
-	deleteMemberErr   error
 }
 
 func (r *fakeApplicationRepository) ListApplications(_ context.Context, filters domain.ApplicationListFilters) ([]domain.Application, domain.ApplicationSummary, error) {
@@ -310,10 +272,6 @@ func (r *fakeApplicationRepository) ListApplicationEnvironments(context.Context)
 	return []domain.ApplicationOptionItem{{Label: "QA 环境", Value: "qa"}}, nil
 }
 
-func (r *fakeApplicationRepository) ListApplicationMembers(context.Context, string) ([]domain.ApplicationMember, error) {
-	return r.detail.Members, nil
-}
-
 func (r *fakeApplicationRepository) CreateApplication(_ context.Context, input domain.ApplicationInput) (domain.ApplicationDetail, error) {
 	r.createCalls++
 	r.lastCreateInput = input
@@ -340,20 +298,6 @@ func (r *fakeApplicationRepository) DeleteApplication(context.Context, string) e
 	return nil
 }
 
-func (r *fakeApplicationRepository) UpsertApplicationMember(_ context.Context, _ string, input domain.ApplicationMemberInput) (domain.ApplicationMember, error) {
-	return domain.ApplicationMember{
-		ID:     input.UserID,
-		UserID: input.UserID,
-		Name:   input.UserID,
-		Role:   input.Role,
-	}, nil
-}
-
-func (r *fakeApplicationRepository) DeleteApplicationMember(context.Context, string, string) error {
-	r.deleteMemberCalls++
-	return r.deleteMemberErr
-}
-
 func validApplicationInput(slug string) domain.ApplicationInput {
 	return domain.ApplicationInput{
 		Slug:        slug,
@@ -368,12 +312,6 @@ func validApplicationInput(slug string) domain.ApplicationInput {
 			},
 			{
 				Environment: "product",
-			},
-		},
-		Members: []domain.ApplicationMemberInput{
-			{
-				Role:   domain.ApplicationMemberRoleOwner,
-				UserID: "ou-li-ming",
 			},
 		},
 	}

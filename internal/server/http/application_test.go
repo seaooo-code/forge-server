@@ -347,62 +347,6 @@ func TestCreateApplicationRejectsForbiddenUser(t *testing.T) {
 	}
 }
 
-func TestUpsertApplicationMember(t *testing.T) {
-	e := newAuthorizedTestServer(Dependencies{
-		ApplicationService: fakeApplicationService{
-			detail: testHTTPApplicationDetail("mi-car", domain.ApplicationStatusRunning),
-		},
-	})
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/applications/mi-car/members", jsonBody(applicationMemberRequest{
-		Role:   domain.ApplicationMemberRoleDeveloper,
-		UserID: "ou-dev",
-	}))
-	req.Header.Set("Content-Type", "application/json")
-	addTestConsoleSession(req)
-	rec := httptest.NewRecorder()
-
-	e.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rec.Code, rec.Body.String())
-	}
-
-	var response applicationMemberResponse
-	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if response.UserID != "ou-dev" || response.Role != "Developer" {
-		t.Fatalf("unexpected member response: %#v", response)
-	}
-}
-
-func TestDeleteApplicationLastOwnerReturnsBadRequest(t *testing.T) {
-	e := newAuthorizedTestServer(Dependencies{
-		ApplicationService: fakeApplicationService{
-			detail:    testHTTPApplicationDetail("mi-car", domain.ApplicationStatusRunning),
-			deleteErr: domain.ErrApplicationLastOwner,
-		},
-	})
-
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/applications/mi-car/members/ou-li-ming", nil)
-	addTestConsoleSession(req)
-	rec := httptest.NewRecorder()
-
-	e.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected status %d, got %d: %s", http.StatusBadRequest, rec.Code, rec.Body.String())
-	}
-	var response map[string]string
-	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if response["error"] != "application last owner" {
-		t.Fatalf("unexpected error response: %#v", response)
-	}
-}
-
 func TestCheckApplicationDelete(t *testing.T) {
 	e := New(config.Config{}, Dependencies{
 		ApplicationService: fakeApplicationService{
@@ -543,10 +487,6 @@ func (s fakeApplicationService) GetApplicationOptions(context.Context) (domain.A
 	}, nil
 }
 
-func (s fakeApplicationService) ListApplicationMembers(context.Context, string) ([]domain.ApplicationMember, error) {
-	return s.detail.Members, nil
-}
-
 func (s fakeApplicationService) CreateApplication(context.Context, domain.ApplicationInput) (domain.ApplicationDetail, error) {
 	if s.createErr != nil {
 		return domain.ApplicationDetail{}, s.createErr
@@ -573,22 +513,6 @@ func (s fakeApplicationService) CheckApplicationDelete(context.Context, string) 
 }
 
 func (s fakeApplicationService) DeleteApplication(context.Context, string) error {
-	if s.deleteErr != nil {
-		return s.deleteErr
-	}
-	return nil
-}
-
-func (s fakeApplicationService) UpsertApplicationMember(_ context.Context, _ string, input domain.ApplicationMemberInput) (domain.ApplicationMember, error) {
-	return domain.ApplicationMember{
-		ID:     input.UserID,
-		UserID: input.UserID,
-		Name:   input.UserID,
-		Role:   input.Role,
-	}, nil
-}
-
-func (s fakeApplicationService) DeleteApplicationMember(context.Context, string, string) error {
 	if s.deleteErr != nil {
 		return s.deleteErr
 	}
@@ -659,11 +583,15 @@ func testHTTPApplicationDetail(slug string, status domain.ApplicationStatus) dom
 			},
 		},
 		Modules: []domain.ApplicationModule{},
-		Members: []domain.ApplicationMember{
+		Members: []domain.RoleBinding{
 			{
-				ID:   "owner",
-				Name: "li.ming",
-				Role: domain.ApplicationMemberRoleOwner,
+				ID:            "rb-owner",
+				User:          domain.UserSummary{ID: "ou-li-ming", Name: "li.ming"},
+				RoleKey:       domain.RoleOwner,
+				RoleName:      "负责人",
+				RoleScope:     domain.RoleScopeApplication,
+				ApplicationID: "app-mi-car",
+				Source:        domain.RoleBindingSourceBootstrap,
 			},
 		},
 		ClientIntegration: domain.ClientIntegrationInfo{
@@ -695,12 +623,6 @@ func testApplicationRequest(slug string) applicationRequest {
 		Environments: []applicationEnvironmentRequest{
 			{
 				Environment: "dev",
-			},
-		},
-		Members: []applicationMemberRequest{
-			{
-				UserID: "ou-li-ming",
-				Role:   domain.ApplicationMemberRoleOwner,
 			},
 		},
 	}

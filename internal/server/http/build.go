@@ -32,7 +32,9 @@ type buildRecordsResponse struct {
 }
 
 type buildRecordResponse struct {
+	ApplicationID            string                    `json:"applicationId"`
 	ApplicationName          string                    `json:"applicationName"`
+	EnvironmentProtected     bool                      `json:"environmentProtected"`
 	ArtifactTree             *artifactTreeResponse     `json:"artifactTree,omitempty"`
 	ArtifactKey              string                    `json:"artifactKey"`
 	ArtifactURL              string                    `json:"artifactUrl"`
@@ -187,7 +189,7 @@ func (h buildHandler) create(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid build request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildCreate, domain.AuthorizationResource{ModuleID: request.ModuleID}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildCreate, domain.AuthorizationResource{ModuleID: request.ModuleID}); err != nil {
 		return err
 	}
 	// authorizeCurrentUser 已校验会话和用户 id，这里只取值。
@@ -251,7 +253,7 @@ func (h buildHandler) authorizeBuildOperation(c echo.Context) (domain.BuildRecor
 		}
 		return domain.BuildRecord{}, errResponseWritten
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionBuildCreate, domain.AuthorizationResource{ModuleID: record.ModuleID}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionBuildCreate, domain.AuthorizationResource{ModuleID: record.ModuleID}); err != nil {
 		return domain.BuildRecord{}, err
 	}
 	return record, nil
@@ -300,7 +302,9 @@ func newBuildRecordDetailResponse(record domain.BuildRecord) buildRecordResponse
 
 func newBuildRecordResponseWithTree(record domain.BuildRecord, includeArtifactTree bool) buildRecordResponse {
 	response := buildRecordResponse{
+		ApplicationID:            record.ApplicationID,
 		ApplicationName:          record.ApplicationName,
+		EnvironmentProtected:     record.EnvironmentProtected,
 		ArtifactKey:              record.ArtifactKey,
 		ArtifactURL:              record.ArtifactURL,
 		CreatedAt:                formatTime(record.CreatedAt),

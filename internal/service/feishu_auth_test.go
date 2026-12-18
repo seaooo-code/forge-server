@@ -28,7 +28,7 @@ func TestFeishuAuthServiceCompleteAuthorization(t *testing.T) {
 		},
 	}
 	repository := &fakeAuthUserRepository{}
-	service := NewFeishuAuthService(client, repository, testFeishuTenantResolver())
+	service := NewFeishuAuthService(client, repository, testFeishuTenantResolver(), nil)
 
 	if _, err := service.CompleteAuthorization(context.Background(), "xiaomi", "https://evil.example.com/steal", "auth-code"); err != domain.ErrInvalidFeishuRedirectURI {
 		t.Fatalf("expected invalid redirect rejected, got %v", err)
@@ -49,8 +49,8 @@ func TestFeishuAuthServiceCompleteAuthorization(t *testing.T) {
 	if result.User.ID != "user-1" || repository.bootstrappedUser.ID != "user-1" {
 		t.Fatalf("expected generated user id and role bootstrap, got result=%+v bootstrap=%+v", result.User, repository.bootstrappedUser)
 	}
-	if len(result.Roles) != 1 || result.Roles[0] != domain.RoleSuperAdmin || !result.Capabilities.CanManageTenants {
-		t.Fatalf("expected super admin role, got %#v %#v", result.Roles, result.Capabilities)
+	if !result.PlatformAdmin || !result.Grants.Has(domain.PermissionTenantManage, "") {
+		t.Fatalf("expected first user to be super admin, got %#v", result.Grants)
 	}
 	if result.SessionToken == "" || repository.createdSession.TokenHash == "" {
 		t.Fatal("expected session token and stored session")
@@ -71,7 +71,7 @@ func TestFeishuAuthServiceGetSessionExpiresWhenTenantDisabled(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			repository := &fakeAuthUserRepository{session: session}
-			service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver())
+			service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver(), nil)
 
 			if _, err := service.GetSession(context.Background(), "session-token"); err != domain.ErrSessionExpired {
 				t.Fatalf("expected session expired for disabled tenant, got %v", err)
@@ -100,8 +100,8 @@ func TestFeishuAuthServiceGetSessionRefreshesWithHomeTenantApp(t *testing.T) {
 		s.ActiveTenantID = "other"
 		s.ActiveTenant = domain.TenantSummary{ID: "other", Name: "其他"}
 	})
-	repository := &fakeAuthUserRepository{session: session, roles: []domain.Role{domain.RoleSuperAdmin}}
-	service := NewFeishuAuthService(client, repository, testFeishuTenantResolver())
+	repository := &fakeAuthUserRepository{session: session, platformAdmin: true}
+	service := NewFeishuAuthService(client, repository, testFeishuTenantResolver(), nil)
 
 	result, err := service.GetSession(context.Background(), "session-token")
 	if err != nil {
@@ -126,8 +126,8 @@ func TestFeishuAuthServiceMovesNonSuperAdminBackToHomeTenant(t *testing.T) {
 		s.ActiveTenantID = "other"
 		s.ActiveTenant = domain.TenantSummary{ID: "other", Name: "其他"}
 	})
-	repository := &fakeAuthUserRepository{session: session, roles: []domain.Role{domain.RoleTenantAdmin}}
-	service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver())
+	repository := &fakeAuthUserRepository{session: session}
+	service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver(), nil)
 
 	result, err := service.GetSession(context.Background(), "session-token")
 	if err != nil {
@@ -141,8 +141,8 @@ func TestFeishuAuthServiceMovesNonSuperAdminBackToHomeTenant(t *testing.T) {
 func TestFeishuAuthServiceSwitchTenant(t *testing.T) {
 	session := activeTestSession(time.Now(), nil)
 
-	repository := &fakeAuthUserRepository{session: session, roles: []domain.Role{domain.RoleTenantAdmin}}
-	service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver())
+	repository := &fakeAuthUserRepository{session: session}
+	service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver(), nil)
 	if _, err := service.SwitchTenant(context.Background(), "session-token", "other"); !errors.Is(err, domain.ErrTenantSwitchForbidden) {
 		t.Fatalf("expected tenant admin switch forbidden, got %v", err)
 	}
@@ -150,8 +150,8 @@ func TestFeishuAuthServiceSwitchTenant(t *testing.T) {
 		t.Fatalf("expected switching to home tenant allowed, got %v", err)
 	}
 
-	repository = &fakeAuthUserRepository{session: session, roles: []domain.Role{domain.RoleSuperAdmin}}
-	service = NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver())
+	repository = &fakeAuthUserRepository{session: session, platformAdmin: true}
+	service = NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver(), nil)
 	if _, err := service.SwitchTenant(context.Background(), "session-token", "other"); err != nil {
 		t.Fatalf("expected super admin switch allowed, got %v", err)
 	}
@@ -239,7 +239,7 @@ type fakeAuthUserRepository struct {
 	resolvedExternal domain.ExternalUser
 	resolvedLogin    bool
 	bootstrappedUser domain.User
-	roles            []domain.Role
+	platformAdmin    bool
 	createdSession   domain.AuthSession
 	session          domain.AuthSession
 	updatedSession   domain.AuthSession
@@ -257,16 +257,14 @@ func (r *fakeAuthUserRepository) SearchUsers(context.Context, string, int) ([]do
 	return nil, nil
 }
 
-func (r *fakeAuthUserRepository) BootstrapUserRoles(_ context.Context, user domain.User) error {
+func (r *fakeAuthUserRepository) BootstrapPlatformAdmin(_ context.Context, user domain.User) error {
 	r.bootstrappedUser = user
-	if len(r.roles) == 0 {
-		r.roles = []domain.Role{domain.RoleSuperAdmin}
-	}
+	r.platformAdmin = true
 	return nil
 }
 
-func (r *fakeAuthUserRepository) ListUserRoles(context.Context, string) ([]domain.Role, error) {
-	return r.roles, nil
+func (r *fakeAuthUserRepository) IsPlatformAdmin(context.Context, string) (bool, error) {
+	return r.platformAdmin, nil
 }
 
 func (r *fakeAuthUserRepository) CreateSession(_ context.Context, session domain.AuthSession) error {

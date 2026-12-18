@@ -43,8 +43,9 @@ type ConsoleSession struct {
 	// HomeTenant 是用户所属租户；ActiveTenant 是当前所在租户，只有 SuperAdmin 切换后才和 HomeTenant 不同。
 	HomeTenant   TenantSummary
 	ActiveTenant TenantSummary
-	Roles        []Role
-	Capabilities TenantCapabilities
+	// PlatformAdmin 表示 SuperAdmin，Grants 是当前租户内生效的权限，见 docs/permissions.md。
+	PlatformAdmin bool
+	Grants        Grants
 	// ProviderAccessToken 只在服务端使用，不返回给前端。
 	ProviderAccessToken string
 	ProviderToken       FeishuToken

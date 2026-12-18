@@ -246,7 +246,7 @@ func (h testPlanHandler) create(c echo.Context) error {
 	if request.ApplicationID == "" {
 		return testPlanErrorResponse(c, domain.ErrInvalidTestPlanInput)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionTestPlanManage, domain.AuthorizationResource{ApplicationID: request.ApplicationID}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionTestPlanManage, domain.AuthorizationResource{ApplicationID: request.ApplicationID}); err != nil {
 		return err
 	}
 	actor, ok := currentConsoleUserID(c)
@@ -515,7 +515,7 @@ func (h testPlanHandler) authorizeManage(c echo.Context) (string, error) {
 	if err != nil {
 		return "", testPlanErrorResponse(c, err)
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionTestPlanManage, domain.AuthorizationResource{ApplicationID: plan.ApplicationID}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionTestPlanManage, domain.AuthorizationResource{ApplicationID: plan.ApplicationID}); err != nil {
 		return "", err
 	}
 	actor, ok := currentConsoleUserID(c)

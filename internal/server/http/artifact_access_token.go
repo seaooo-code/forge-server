@@ -73,7 +73,7 @@ func (h artifactAccessTokenHandler) generate(c echo.Context) error {
 	if h.service == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "artifact access token service unavailable"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionAccessTokenManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionAccessTokenManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	result, err := h.service.GenerateArtifactAccessToken(c.Request().Context())
@@ -92,7 +92,7 @@ func (h artifactAccessTokenHandler) create(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid artifact access token request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionAccessTokenManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionAccessTokenManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 
@@ -129,7 +129,7 @@ func (h artifactAccessTokenHandler) update(c echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid artifact access token request"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionAccessTokenManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionAccessTokenManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	token, err := h.service.UpdateArtifactAccessToken(c.Request().Context(), c.Param("id"), domain.ArtifactAccessTokenUpdateInput{
@@ -145,7 +145,7 @@ func (h artifactAccessTokenHandler) delete(c echo.Context) error {
 	if h.service == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "artifact access token service unavailable"})
 	}
-	if err := authorizeCurrentUser(c, h.authService, domain.ActionAccessTokenManage, domain.AuthorizationResource{}); err != nil {
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionAccessTokenManage, domain.AuthorizationResource{}); err != nil {
 		return err
 	}
 	if err := h.service.DeleteArtifactAccessToken(c.Request().Context(), c.Param("id")); err != nil {

@@ -49,12 +49,15 @@ const (
 
 type ReleaseRecord struct {
 	ID              string
+	ApplicationID   string
 	ApplicationName string
 	ModuleID        string
 	ModuleName      string
 	Environment     string
 	EnvironmentName string
-	BuildRecordID   string
+	// EnvironmentProtected 是环境当前的受保护标记，前端据此判断能否停用、回滚，见 docs/permissions.md。
+	EnvironmentProtected bool
+	BuildRecordID        string
 	// Build 是发布使用的构建及其代码版本，构建被删除时为空。
 	Build          ReleaseBuild
 	RuntimeVersion string

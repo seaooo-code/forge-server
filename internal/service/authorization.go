@@ -8,15 +8,16 @@ import (
 	"forge-server/internal/domain"
 )
 
+// 鉴权规则见 docs/permissions.md。
+
 type AuthorizationRepository interface {
-	ApplicationIDByBuildID(ctx context.Context, buildID string) (string, error)
+	IsPlatformAdmin(ctx context.Context, userID string) (bool, error)
+	ListActiveRoleBindings(ctx context.Context, tenantID string, userID string) ([]domain.ActiveRoleBinding, error)
 	ApplicationIDByModuleID(ctx context.Context, moduleID string) (string, error)
-	ApplicationIDByReleaseID(ctx context.Context, releaseID string) (string, error)
-	ApplicationIDByTestPlanID(ctx context.Context, testPlanID string) (string, error)
 	ApplicationIDBySlug(ctx context.Context, slug string) (string, error)
-	GetApplicationRole(ctx context.Context, userID string, applicationID string) (domain.ApplicationMemberRole, error)
-	ListApplicationRoles(ctx context.Context, userID string) ([]domain.ApplicationMemberRole, error)
-	ListUserRoles(ctx context.Context, userID string) ([]domain.Role, error)
+	ApplicationIDByTestPlanID(ctx context.Context, testPlanID string) (string, error)
+	ResolveBuild(ctx context.Context, buildID string) (domain.ResolvedResource, error)
+	ResolveRelease(ctx context.Context, releaseID string) (domain.ResolvedResource, error)
 }
 
 type AuthorizationService struct {
@@ -27,110 +28,105 @@ func NewAuthorizationService(repository AuthorizationRepository) *AuthorizationS
 	return &AuthorizationService{repository: repository}
 }
 
-func (s *AuthorizationService) ListUserRoles(ctx context.Context, userID string) ([]domain.Role, error) {
+// Grants 返回用户在租户内生效的全部权限。tenantID 为空时取 context 里的当前租户。
+func (s *AuthorizationService) Grants(ctx context.Context, userID string, tenantID string) (domain.Grants, error) {
 	if s == nil || s.repository == nil {
-		return nil, nil
+		return domain.NewGrants(false, nil), nil
 	}
-	return s.repository.ListUserRoles(ctx, strings.TrimSpace(userID))
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return domain.NewGrants(false, nil), nil
+	}
+	if tenantID == "" {
+		current, err := domain.TenantIDFromContext(ctx)
+		if err != nil {
+			return domain.Grants{}, err
+		}
+		tenantID = current
+	}
+	platformAdmin, err := s.repository.IsPlatformAdmin(ctx, userID)
+	if err != nil {
+		return domain.Grants{}, err
+	}
+	bindings, err := s.repository.ListActiveRoleBindings(ctx, tenantID, userID)
+	if err != nil {
+		return domain.Grants{}, err
+	}
+	return domain.NewGrants(platformAdmin, bindings), nil
 }
 
-func (s *AuthorizationService) TenantCapabilities(ctx context.Context, userID string) (domain.TenantCapabilities, []domain.Role, error) {
-	roles, err := s.ListUserRoles(ctx, userID)
-	if err != nil {
-		return domain.TenantCapabilities{}, nil, err
-	}
-	return domain.TenantCapabilitiesForRoles(roles), roles, nil
-}
-
-func (s *AuthorizationService) ApplicationCapabilities(ctx context.Context, userID string, applicationID string) (domain.ApplicationCapabilities, error) {
-	if s == nil || s.repository == nil {
-		return domain.ApplicationCapabilities{}, nil
-	}
-
-	roles, err := s.repository.ListUserRoles(ctx, strings.TrimSpace(userID))
-	if err != nil {
-		return domain.ApplicationCapabilities{}, err
-	}
-	appRole, err := s.repository.GetApplicationRole(ctx, strings.TrimSpace(userID), strings.TrimSpace(applicationID))
-	if err != nil {
-		return domain.ApplicationCapabilities{}, err
-	}
-	return domain.ApplicationCapabilitiesFor(roles, appRole), nil
-}
-
-func (s *AuthorizationService) Authorize(ctx context.Context, userID string, action domain.AuthorizationAction, resource domain.AuthorizationResource) error {
+func (s *AuthorizationService) Authorize(ctx context.Context, userID string, permission domain.Permission, resource domain.AuthorizationResource) error {
 	if s == nil || s.repository == nil {
 		return domain.ErrForbidden
 	}
-
-	normalizedUserID := strings.TrimSpace(userID)
-	if normalizedUserID == "" {
+	if strings.TrimSpace(userID) == "" {
 		return domain.ErrForbidden
 	}
 
-	// 先解析资源：资源查询按当前租户过滤，其他租户的资源在这里就是不存在，全局角色也不能越过。
-	applicationID, err := s.resolveApplicationID(ctx, resource)
+	// 先解析资源：资源查询按当前租户过滤，其他租户的资源在这里就是不存在，租户级角色也不能越过。
+	resolved, err := s.resolve(ctx, resource)
 	if err != nil {
 		if isResourceNotFound(err) {
 			return domain.ErrNotFound
 		}
 		return err
 	}
-	roles, err := s.repository.ListUserRoles(ctx, normalizedUserID)
+	grants, err := s.Grants(ctx, userID, "")
 	if err != nil {
 		return err
 	}
-	if globalActionAllowed(roles, action) {
-		return nil
-	}
-
-	if applicationID == "" {
-		// 平台级资源（例如代码源连接、构建适配器）没有所属应用时，只要用户在任一应用里具备该动作即可。
-		if action != domain.ActionCodeSourceUse && action != domain.ActionBuildAdapterUse {
-			return domain.ErrForbidden
-		}
-		appRoles, err := s.repository.ListApplicationRoles(ctx, normalizedUserID)
-		if err != nil {
-			return err
-		}
-		for _, appRole := range appRoles {
-			if applicationActionAllowed(appRole, action) {
-				return nil
-			}
-		}
+	if !Allowed(grants, permission, resolved) {
 		return domain.ErrForbidden
 	}
-
-	appRole, err := s.repository.GetApplicationRole(ctx, normalizedUserID, applicationID)
-	if err != nil {
-		return err
-	}
-	if applicationActionAllowed(appRole, action) {
-		return nil
-	}
-	return domain.ErrForbidden
+	return nil
 }
 
-func (s *AuthorizationService) resolveApplicationID(ctx context.Context, resource domain.AuthorizationResource) (string, error) {
+// Allowed 判断权限集合是否允许在资源上执行操作，包括派生权限和受保护环境规则。
+func Allowed(grants domain.Grants, permission domain.Permission, resource domain.ResolvedResource) bool {
+	switch permission {
+	case domain.PermissionCodeSourceUse:
+		return grants.Has(domain.PermissionCodeSourceManage, "") || canEditModulesAnywhere(grants)
+	case domain.PermissionBuildAdapterUse:
+		return grants.Has(domain.PermissionBuildAdapterManage, "") || canEditModulesAnywhere(grants)
+	case domain.PermissionTenantManage:
+		return grants.PlatformAdmin
+	}
+	if !grants.Has(permission, resource.ApplicationID) {
+		return false
+	}
+	if resource.EnvironmentProtected && (permission == domain.PermissionReleaseCreate || permission == domain.PermissionReleaseRollback) {
+		return grants.Has(domain.PermissionReleaseProtected, resource.ApplicationID)
+	}
+	return true
+}
+
+func canEditModulesAnywhere(grants domain.Grants) bool {
+	return grants.HasAnywhere(domain.PermissionModuleCreate) || grants.HasAnywhere(domain.PermissionModuleUpdate)
+}
+
+func (s *AuthorizationService) resolve(ctx context.Context, resource domain.AuthorizationResource) (domain.ResolvedResource, error) {
 	if applicationID := strings.TrimSpace(resource.ApplicationID); applicationID != "" {
-		return applicationID, nil
+		return domain.ResolvedResource{ApplicationID: applicationID}, nil
 	}
 	if slug := strings.TrimSpace(resource.ApplicationSlug); slug != "" {
-		return s.repository.ApplicationIDBySlug(ctx, slug)
+		id, err := s.repository.ApplicationIDBySlug(ctx, slug)
+		return domain.ResolvedResource{ApplicationID: id}, err
 	}
 	if moduleID := strings.TrimSpace(resource.ModuleID); moduleID != "" {
-		return s.repository.ApplicationIDByModuleID(ctx, moduleID)
+		id, err := s.repository.ApplicationIDByModuleID(ctx, moduleID)
+		return domain.ResolvedResource{ApplicationID: id}, err
 	}
 	if buildID := strings.TrimSpace(resource.BuildRecordID); buildID != "" {
-		return s.repository.ApplicationIDByBuildID(ctx, buildID)
+		return s.repository.ResolveBuild(ctx, buildID)
 	}
 	if releaseID := strings.TrimSpace(resource.ReleaseID); releaseID != "" {
-		return s.repository.ApplicationIDByReleaseID(ctx, releaseID)
+		return s.repository.ResolveRelease(ctx, releaseID)
 	}
 	if testPlanID := strings.TrimSpace(resource.TestPlanID); testPlanID != "" {
-		return s.repository.ApplicationIDByTestPlanID(ctx, testPlanID)
+		id, err := s.repository.ApplicationIDByTestPlanID(ctx, testPlanID)
+		return domain.ResolvedResource{ApplicationID: id}, err
 	}
-	return "", nil
+	return domain.ResolvedResource{}, nil
 }
 
 func isResourceNotFound(err error) bool {
@@ -139,71 +135,4 @@ func isResourceNotFound(err error) bool {
 		errors.Is(err, domain.ErrBuildRecordNotFound) ||
 		errors.Is(err, domain.ErrReleaseNotFound) ||
 		errors.Is(err, domain.ErrTestPlanNotFound)
-}
-
-func globalActionAllowed(roles []domain.Role, action domain.AuthorizationAction) bool {
-	for _, role := range roles {
-		switch role {
-		case domain.RoleSuperAdmin:
-			return true
-		case domain.RoleTenantAdmin:
-			switch action {
-			case domain.ActionApplicationCreate,
-				domain.ActionApplicationUpdate,
-				domain.ActionApplicationDelete,
-				domain.ActionApplicationStatus,
-				domain.ActionApplicationMemberManage,
-				domain.ActionModuleCreate,
-				domain.ActionModuleUpdate,
-				domain.ActionModuleDelete,
-				domain.ActionBuildCreate,
-				domain.ActionCodeSourceManage,
-				domain.ActionCodeSourceUse,
-				domain.ActionStorageManage,
-				domain.ActionEnvironmentManage,
-				domain.ActionAccessTokenManage,
-				domain.ActionBuildAdapterManage,
-				domain.ActionBuildAdapterUse,
-				domain.ActionTestPlanManage,
-				domain.ActionAuditView:
-				return true
-			}
-		case domain.RoleAuditor:
-			if action == domain.ActionAuditView {
-				return true
-			}
-		case domain.RoleReleaseAdmin:
-			switch action {
-			case domain.ActionBuildCreate, domain.ActionReleaseCreate, domain.ActionReleaseRollback:
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func applicationActionAllowed(role domain.ApplicationMemberRole, action domain.AuthorizationAction) bool {
-	switch role {
-	case domain.ApplicationMemberRoleOwner:
-		switch action {
-		case domain.ActionApplicationUpdate,
-			domain.ActionApplicationStatus,
-			domain.ActionApplicationMemberManage,
-			domain.ActionModuleCreate,
-			domain.ActionModuleUpdate,
-			domain.ActionModuleDelete,
-			domain.ActionCodeSourceUse,
-			domain.ActionBuildAdapterUse,
-			domain.ActionBuildCreate,
-			domain.ActionReleaseCreate,
-			domain.ActionReleaseRollback,
-			domain.ActionTestPlanManage:
-			return true
-		}
-	case domain.ApplicationMemberRoleDeveloper, domain.ApplicationMemberRoleQA:
-		return action == domain.ActionBuildCreate || action == domain.ActionTestPlanManage
-	case domain.ApplicationMemberRoleRelease:
-		return action == domain.ActionReleaseCreate || action == domain.ActionReleaseRollback
-	}
-	return false
 }

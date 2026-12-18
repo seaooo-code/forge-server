@@ -674,11 +674,13 @@ func releaseRecordSelectSQL() string {
 	return `
 		select
 			rr.id,
+			a.id as application_id,
 			a.name as application_name,
 			rr.module_id,
 			m.name as module_name,
 			e.code as environment_code,
 			e.name as environment_name,
+			e.protected as environment_protected,
 			rr.build_record_id,
 			coalesce(build.number, 0),
 			coalesce(build.branch, ''),
@@ -764,11 +766,13 @@ func scanReleaseRecord(row releaseRecordRow) (domain.ReleaseRecord, error) {
 	var rolloutNextStepAt, rolloutCreatedAt, rolloutUpdatedAt sql.NullTime
 	if err := row.Scan(
 		&record.ID,
+		&record.ApplicationID,
 		&record.ApplicationName,
 		&record.ModuleID,
 		&record.ModuleName,
 		&record.Environment,
 		&record.EnvironmentName,
+		&record.EnvironmentProtected,
 		&record.BuildRecordID,
 		&record.Build.Number,
 		&record.Build.Branch,

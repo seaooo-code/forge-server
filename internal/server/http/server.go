@@ -35,6 +35,7 @@ type Dependencies struct {
 	BuildVariableService       BuildVariableService
 	DashboardService           DashboardService
 	AuthorizationService       AuthorizationService
+	RoleService                RoleService
 	CodeSourceService          CodeSourceService
 	WebhookService             WebhookService
 	EnvironmentService         EnvironmentService
@@ -64,18 +65,29 @@ type ApplicationService interface {
 	DeleteApplication(ctx context.Context, slug string) error
 	GetApplicationDetail(ctx context.Context, slug string) (domain.ApplicationDetail, error)
 	GetApplicationOptions(ctx context.Context) (domain.ApplicationOptions, error)
-	ListApplicationMembers(ctx context.Context, slug string) ([]domain.ApplicationMember, error)
 	ListApplications(ctx context.Context, filters domain.ApplicationListFilters) ([]domain.Application, domain.ApplicationSummary, error)
-	UpsertApplicationMember(ctx context.Context, slug string, input domain.ApplicationMemberInput) (domain.ApplicationMember, error)
-	DeleteApplicationMember(ctx context.Context, slug string, userID string) error
 	UpdateApplication(ctx context.Context, slug string, input domain.ApplicationInput) (domain.ApplicationDetail, error)
 	UpdateApplicationStatus(ctx context.Context, slug string, status domain.ApplicationStatus) (domain.ApplicationDetail, error)
 }
 
 type AuthorizationService interface {
-	ApplicationCapabilities(ctx context.Context, userID string, applicationID string) (domain.ApplicationCapabilities, error)
-	Authorize(ctx context.Context, userID string, action domain.AuthorizationAction, resource domain.AuthorizationResource) error
-	TenantCapabilities(ctx context.Context, userID string) (domain.TenantCapabilities, []domain.Role, error)
+	Authorize(ctx context.Context, userID string, permission domain.Permission, resource domain.AuthorizationResource) error
+}
+
+// RoleService 管理角色、授权和角色申请，实现见 service.RoleService，规则见 docs/permissions.md。
+type RoleService interface {
+	ListRoles(ctx context.Context) ([]domain.Role, error)
+	CreateRole(ctx context.Context, actorUserID string, input domain.RoleInput) (domain.Role, error)
+	UpdateRole(ctx context.Context, actorUserID string, key string, input domain.RoleInput) (domain.Role, error)
+	DeleteRole(ctx context.Context, actorUserID string, key string) error
+	ListRoleBindings(ctx context.Context, filters domain.RoleBindingFilters) ([]domain.RoleBinding, error)
+	GrantRole(ctx context.Context, actorUserID string, input domain.RoleBindingInput) (domain.RoleBinding, error)
+	RevokeRoleBinding(ctx context.Context, actorUserID string, id string) error
+	CreateRoleRequest(ctx context.Context, requesterUserID string, input domain.RoleRequestInput) (domain.RoleRequest, error)
+	ListRoleRequests(ctx context.Context, actorUserID string, view domain.RoleRequestView, status domain.RoleRequestStatus) ([]domain.RoleRequest, error)
+	ApproveRoleRequest(ctx context.Context, actorUserID string, id string, input domain.RoleReviewInput) (domain.RoleRequest, error)
+	RejectRoleRequest(ctx context.Context, actorUserID string, id string, input domain.RoleReviewInput) (domain.RoleRequest, error)
+	CancelRoleRequest(ctx context.Context, actorUserID string, id string) (domain.RoleRequest, error)
 }
 
 type ArtifactService interface {
@@ -280,6 +292,7 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 	registerStorageRoutes(protectedAPI, deps.StorageService, deps.AuthorizationService)
 	registerTestPlanRoutes(protectedAPI, deps.TestPlanService, deps.AuthorizationService)
 	registerAuditRoutes(protectedAPI, deps.AuditService, deps.AuthorizationService)
+	registerRoleRoutes(protectedAPI, deps.RoleService)
 
 	return e
 }

@@ -199,6 +199,12 @@ func (r *ApplicationRepository) CreateApplication(ctx context.Context, input dom
 	if err := r.replaceApplicationRelations(ctx, tx, applicationID, input); err != nil {
 		return domain.ApplicationDetail{}, err
 	}
+	if err := insertOwnerBinding(ctx, tx, tenantID, applicationID, input.OwnerUserID); err != nil {
+		if errors.Is(err, domain.ErrInvalidRoleBindingInput) {
+			return domain.ApplicationDetail{}, domain.ErrInvalidApplicationInput
+		}
+		return domain.ApplicationDetail{}, err
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return domain.ApplicationDetail{}, fmt.Errorf("commit create application: %w", err)
@@ -403,7 +409,7 @@ func (r *ApplicationRepository) getApplicationDetail(ctx context.Context, querie
 	}
 	detail.Environments = environments
 
-	members, err := r.listApplicationMembers(ctx, querier, detail.Application.ID)
+	members, err := listRoleBindings(ctx, querier, tenantID, domain.RoleBindingFilters{ApplicationID: detail.Application.ID})
 	if err != nil {
 		return domain.ApplicationDetail{}, err
 	}
@@ -500,93 +506,6 @@ func (r *ApplicationRepository) ListApplicationEnvironments(ctx context.Context)
 	return environments, nil
 }
 
-func (r *ApplicationRepository) ListApplicationMembers(ctx context.Context, applicationID string) ([]domain.ApplicationMember, error) {
-	return r.listApplicationMembers(ctx, r.pool, applicationID)
-}
-
-func (r *ApplicationRepository) UpsertApplicationMember(ctx context.Context, applicationID string, input domain.ApplicationMemberInput) (domain.ApplicationMember, error) {
-	// 成员只能是应用所属租户的用户。
-	tag, err := r.pool.Exec(ctx, `
-		insert into application_members (
-			application_id,
-			user_id,
-			role,
-			sort_order
-		)
-		select
-			a.id,
-			u.id,
-			$3,
-			coalesce((select max(sort_order) + 10 from application_members where application_id = a.id), 10)
-		from applications a
-		join users u on u.id = $2 and u.tenant_id = a.tenant_id
-		where a.id = $1
-		on conflict (application_id, user_id) do update set
-			role = excluded.role,
-			updated_at = now()
-	`, applicationID, input.UserID, input.Role)
-	if err == nil && tag.RowsAffected() == 0 {
-		return domain.ApplicationMember{}, domain.ErrInvalidApplicationInput
-	}
-	if err != nil {
-		if isForeignKeyViolation(err) || isCheckViolation(err) {
-			return domain.ApplicationMember{}, domain.ErrInvalidApplicationInput
-		}
-		return domain.ApplicationMember{}, fmt.Errorf("upsert application member: %w", err)
-	}
-	return r.getApplicationMember(ctx, r.pool, applicationID, input.UserID)
-}
-
-func (r *ApplicationRepository) DeleteApplicationMember(ctx context.Context, applicationID string, userID string) error {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin delete application member: %w", err)
-	}
-	defer rollbackMigration(ctx, tx)
-
-	var role domain.ApplicationMemberRole
-	if err := tx.QueryRow(ctx, `
-		select role
-		from application_members
-		where application_id = $1 and user_id = $2
-	`, applicationID, userID).Scan(&role); err != nil {
-		if err == pgx.ErrNoRows {
-			return domain.ErrApplicationNotFound
-		}
-		return fmt.Errorf("query application member before delete: %w", err)
-	}
-
-	if role == domain.ApplicationMemberRoleOwner {
-		var ownerCount int
-		if err := tx.QueryRow(ctx, `
-			select count(*)
-			from application_members
-			where application_id = $1 and role = $2
-		`, applicationID, domain.ApplicationMemberRoleOwner).Scan(&ownerCount); err != nil {
-			return fmt.Errorf("count application owners: %w", err)
-		}
-		if ownerCount <= 1 {
-			return domain.ErrApplicationLastOwner
-		}
-	}
-
-	tag, err := tx.Exec(ctx, `
-		delete from application_members
-		where application_id = $1 and user_id = $2
-	`, applicationID, userID)
-	if err != nil {
-		return fmt.Errorf("delete application member: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return domain.ErrApplicationNotFound
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit delete application member: %w", err)
-	}
-	return nil
-}
-
 func (r *ApplicationRepository) listApplicationEnvironments(ctx context.Context, querier applicationQuerier, applicationID string) ([]domain.ApplicationEnvironmentBinding, error) {
 	rows, err := querier.Query(ctx, `
 		select
@@ -624,77 +543,6 @@ func (r *ApplicationRepository) listApplicationEnvironments(ctx context.Context,
 	}
 
 	return environments, nil
-}
-
-func (r *ApplicationRepository) listApplicationMembers(ctx context.Context, querier applicationQuerier, applicationID string) ([]domain.ApplicationMember, error) {
-	rows, err := querier.Query(ctx, `
-		select
-			am.id::text,
-			am.user_id,
-			u.name,
-			u.email,
-			u.avatar_url,
-			am.role
-		from application_members am
-		join users u on u.id = am.user_id
-		where am.application_id = $1
-		order by am.sort_order asc, am.created_at asc
-	`, applicationID)
-	if err != nil {
-		return nil, fmt.Errorf("query application members: %w", err)
-	}
-	defer rows.Close()
-
-	members := make([]domain.ApplicationMember, 0)
-	for rows.Next() {
-		var member domain.ApplicationMember
-		if err := rows.Scan(
-			&member.ID,
-			&member.UserID,
-			&member.Name,
-			&member.Email,
-			&member.AvatarURL,
-			&member.Role,
-		); err != nil {
-			return nil, fmt.Errorf("scan application member: %w", err)
-		}
-		members = append(members, member)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate application members: %w", err)
-	}
-
-	return members, nil
-}
-
-func (r *ApplicationRepository) getApplicationMember(ctx context.Context, querier applicationQuerier, applicationID string, userID string) (domain.ApplicationMember, error) {
-	var member domain.ApplicationMember
-	if err := querier.QueryRow(ctx, `
-		select
-			am.id::text,
-			am.user_id,
-			u.name,
-			u.email,
-			u.avatar_url,
-			am.role
-		from application_members am
-		join users u on u.id = am.user_id
-		where am.application_id = $1 and am.user_id = $2
-	`, applicationID, userID).Scan(
-		&member.ID,
-		&member.UserID,
-		&member.Name,
-		&member.Email,
-		&member.AvatarURL,
-		&member.Role,
-	); err != nil {
-		if err == pgx.ErrNoRows {
-			return domain.ApplicationMember{}, domain.ErrApplicationNotFound
-		}
-		return domain.ApplicationMember{}, fmt.Errorf("query application member: %w", err)
-	}
-	return member, nil
 }
 
 func (r *ApplicationRepository) listApplicationModules(ctx context.Context, querier applicationQuerier, applicationID string) ([]domain.ApplicationModule, error) {
