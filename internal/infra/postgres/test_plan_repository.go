@@ -137,21 +137,22 @@ func (r *TestPlanRepository) GetTestPlanDetail(ctx context.Context, id string) (
 			m.kind,
 			item.branch,
 			item.mode,
-			item.build_record_id::text,
-			br.number,
-			br.commit_sha,
-			br.commit_title,
-			br.commit_author_name,
+			coalesce(item.build_record_id::text, ''),
+			coalesce(br.number, 0),
+			coalesce(br.commit_sha, ''),
+			coalesce(br.commit_title, ''),
+			coalesce(br.commit_author_name, ''),
 			br.committed_at,
 			m.repository_web_url,
-			br.runtime_version,
-			br.platforms,
+			coalesce(br.runtime_version, ''),
+			coalesce(br.platforms, '{}'),
 			coalesce(item.updated_by_user_id, ''),
 			coalesce(u.name, ''),
 			item.updated_at
 		from test_plan_items item
 		join modules m on m.id = item.module_id
-		join build_records br on br.id = item.build_record_id
+		-- 跟随条目在分支第一次构建成功前没有构建。
+		left join build_records br on br.id = item.build_record_id
 		left join users u on u.id = item.updated_by_user_id
 		where item.test_plan_id = $1
 		order by m.sort_order asc, m.created_at asc
@@ -487,7 +488,7 @@ func (r *TestPlanRepository) RemoveTestPlanMembers(ctx context.Context, id strin
 }
 
 // FollowBuild 把跟随该构建分支的条目换成这次构建：同模块、同分支、同环境、跟随模式、提测单进行中，
-// 且当前条目的构建号小于这次构建（旧构建的延迟回调不覆盖新构建）。返回被更新的提测单 ID。
+// 且条目还没有构建，或当前构建号小于这次构建（旧构建的延迟回调不覆盖新构建）。返回被更新的提测单 ID。
 func (r *TestPlanRepository) FollowBuild(ctx context.Context, record domain.BuildRecord) ([]string, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -500,7 +501,7 @@ func (r *TestPlanRepository) FollowBuild(ctx context.Context, record domain.Buil
 			select item.test_plan_id, item.module_id
 			from test_plan_items item
 			join test_plans tp on tp.id = item.test_plan_id
-			join build_records current_build on current_build.id = item.build_record_id
+			left join build_records current_build on current_build.id = item.build_record_id
 			join environments e on e.id = tp.environment_id
 			where item.module_id = $1
 				and item.branch = $2
@@ -508,7 +509,7 @@ func (r *TestPlanRepository) FollowBuild(ctx context.Context, record domain.Buil
 				and e.code = $3
 				and tp.status = 'open'
 				and tp.expires_at > now()
-				and current_build.number < $4
+				and (current_build.id is null or current_build.number < $4)
 			for update of item
 		)
 		update test_plan_items item
@@ -703,7 +704,8 @@ func lockTestPlanScope(ctx context.Context, tx pgx.Tx, applicationID string, env
 }
 
 // upsertTestPlanItem 设置条目：模块必须属于提测单的应用，构建必须是该模块、该分支、同环境、构建成功且有产物。
-// 跟随模式不指定构建时，取该分支在同环境下最新的成功构建。
+// 跟随模式不指定构建时，取该分支在同环境下最新的成功构建；还没有成功构建时条目暂不带构建，
+// 等分支第一次构建成功后由 FollowBuild 填上。
 func upsertTestPlanItem(ctx context.Context, tx pgx.Tx, plan testPlanRef, item domain.TestPlanItemInput, actorUserID string) error {
 	var moduleApplicationID string
 	if err := tx.QueryRow(ctx, `select application_id from modules where id = $1`, item.ModuleID).Scan(&moduleApplicationID); err != nil {
@@ -730,15 +732,17 @@ func upsertTestPlanItem(ctx context.Context, tx pgx.Tx, plan testPlanRef, item d
 		limit 1
 	`, item.ModuleID, plan.EnvironmentID, item.Branch, item.BuildRecordID).Scan(&buildRecordID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("query test plan item build: %w", err)
+		}
+		if item.Mode != domain.TestPlanItemModeFollow || item.BuildRecordID != "" {
 			return domain.ErrTestPlanBuildNotFound
 		}
-		return fmt.Errorf("query test plan item build: %w", err)
 	}
 
 	if _, err := tx.Exec(ctx, `
 		insert into test_plan_items (test_plan_id, module_id, branch, mode, build_record_id, updated_by_user_id)
-		values ($1, $2, $3, $4, $5, nullif($6, ''))
+		values ($1, $2, $3, $4, nullif($5, '')::uuid, nullif($6, ''))
 		on conflict (test_plan_id, module_id) do update set
 			branch = excluded.branch,
 			mode = excluded.mode,

@@ -202,8 +202,8 @@ func addTestPlanOpenAPI(doc *openapi3.T) {
 		WithProperty("moduleKind", enumStringSchema("Module kind.", "Common", "Feature")).
 		WithProperty("branch", stringSchema("Bound branch. The same branch of a module belongs to at most one open test plan per environment.")).
 		WithProperty("mode", enumStringSchema("follow: replaced by every newer succeeded build of the branch. pinned: fixed build.", string(domain.TestPlanItemModeFollow), string(domain.TestPlanItemModePinned))).
-		WithProperty("buildRecordId", stringSchema("Current build record UUID.")).
-		WithProperty("buildNumber", int64Schema("Build number within the module.")).
+		WithProperty("buildRecordId", stringSchema("Current build record UUID. Empty when a follow item is waiting for the first succeeded build of its branch; the build fields below are then empty or zero, and members keep getting the normal release of this module.")).
+		WithProperty("buildNumber", int64Schema("Build number within the module; 0 while waiting for a build.")).
 		WithProperty("commitSha", stringSchema("Commit SHA of the build.")).
 		WithProperty("commitTitle", stringSchema("First line of the commit message; empty for older builds.")).
 		WithProperty("commitAuthorName", stringSchema("Commit author name; empty for older builds.")).

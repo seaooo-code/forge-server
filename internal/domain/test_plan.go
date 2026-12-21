@@ -44,7 +44,7 @@ const (
 type TestPlanItemMode string
 
 const (
-	// TestPlanItemModeFollow：该分支在同环境下构建成功后，条目自动换成新构建。
+	// TestPlanItemModeFollow：该分支在同环境下构建成功后，条目自动换成新构建。分支还没有成功构建时条目暂不带构建。
 	TestPlanItemModeFollow TestPlanItemMode = "follow"
 	// TestPlanItemModePinned：构建固定不变，用于回归或复测某一次构建。
 	TestPlanItemModePinned TestPlanItemMode = "pinned"
@@ -91,12 +91,13 @@ func (p TestPlan) Active(now time.Time) bool {
 }
 
 type TestPlanItem struct {
-	TestPlanID       string
-	ModuleID         string
-	ModuleName       string
-	ModuleKind       ModuleKind
-	Branch           string
-	Mode             TestPlanItemMode
+	TestPlanID string
+	ModuleID   string
+	ModuleName string
+	ModuleKind ModuleKind
+	Branch     string
+	Mode       TestPlanItemMode
+	// BuildRecordID 为空表示跟随条目还在等分支第一次构建成功，这时构建相关字段都是零值。
 	BuildRecordID    string
 	BuildNumber      int64
 	CommitSHA        string
@@ -173,7 +174,7 @@ type TestPlanItemInput struct {
 	ModuleID string
 	Branch   string
 	Mode     TestPlanItemMode
-	// BuildRecordID 在固定模式下必填；跟随模式下为空时取该分支在同环境下最新的成功构建。
+	// BuildRecordID 在固定模式下必填；跟随模式下为空时取该分支在同环境下最新的成功构建，没有时条目暂不带构建。
 	BuildRecordID string
 }
 

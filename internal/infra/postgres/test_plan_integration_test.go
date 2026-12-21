@@ -356,6 +356,7 @@ func TestIntegrationTestPlanFollowBuild(t *testing.T) {
 }
 
 // 条目的构建必须属于该模块、该分支、同环境且构建成功；环境未开启提测单时不能新建。
+// 跟随条目不指定构建时允许分支暂时没有构建，见 TestIntegrationTestPlanFollowPendingBuild。
 func TestIntegrationTestPlanValidation(t *testing.T) {
 	f := newTestPlanFixture(t)
 	other, _ := f.build(t, f.feature, "feature/other", "rt-1")
@@ -364,13 +365,60 @@ func TestIntegrationTestPlanValidation(t *testing.T) {
 	}, nil, false); !errors.Is(err, domain.ErrTestPlanBuildNotFound) {
 		t.Fatalf("expected build of another branch to be rejected, got %v", err)
 	}
-	if _, err := f.createPlanErr("A", []domain.TestPlanItemInput{follow(f.feature, "feature/none")}, nil, false); !errors.Is(err, domain.ErrTestPlanBuildNotFound) {
-		t.Fatalf("expected a branch without builds to be rejected, got %v", err)
+	if _, err := f.createPlanErr("A", []domain.TestPlanItemInput{
+		{ModuleID: f.feature, Branch: "feature/none", Mode: domain.TestPlanItemModeFollow, BuildRecordID: other},
+	}, nil, false); !errors.Is(err, domain.ErrTestPlanBuildNotFound) {
+		t.Fatalf("expected an explicit build of another branch to be rejected in follow mode, got %v", err)
 	}
 	if _, err := f.pool.Exec(integrationCtx(), `update environments set allow_test_plans = false where code = $1`, f.environment); err != nil {
 		t.Fatalf("disable test plans: %v", err)
 	}
 	if _, err := f.createPlanErr("A", nil, nil, false); !errors.Is(err, domain.ErrTestPlansDisabled) {
 		t.Fatalf("expected disabled environment to be rejected, got %v", err)
+	}
+}
+
+// 跟随条目可以先加分支、后构建：没有构建时条目不带构建，成员拿正常发布；分支第一次构建成功后由跟随回调填上。
+func TestIntegrationTestPlanFollowPendingBuild(t *testing.T) {
+	f := newTestPlanFixture(t)
+	ctx := integrationCtx()
+	releaseBuild, _ := f.build(t, f.feature, "main", "rt-1")
+	if _, _, err := NewReleaseRepository(f.pool).CreateRelease(ctx, domain.ReleaseCreateInput{
+		BuildRecordID:   releaseBuild,
+		ReleaseType:     domain.ReleaseTypeFull,
+		CreatedByUserID: f.userID,
+	}); err != nil {
+		t.Fatalf("create full release: %v", err)
+	}
+	plan := f.createPlan(t, "A", []domain.TestPlanItemInput{follow(f.feature, "feature/new")}, []string{"1001"})
+	if len(plan.Detail.Items) != 1 || plan.Detail.Items[0].BuildRecordID != "" || plan.Detail.Items[0].BuildNumber != 0 {
+		t.Fatalf("expected a pending follow item, got %+v", plan.Detail.Items)
+	}
+	if module := f.manifestBuild(t, "1001", "rt-1", f.feature); module.BuildRecordID != releaseBuild || module.TestPlanID != "" {
+		t.Fatalf("expected the full release while the item waits for a build, got %+v", module)
+	}
+
+	// 固定模式仍然必须指定构建。
+	if _, err := f.repository.SetTestPlanItem(ctx, plan.Detail.Plan.ID, domain.TestPlanItemInput{ModuleID: f.common, Branch: "feature/c", Mode: domain.TestPlanItemModePinned}, false, f.userID); err == nil {
+		t.Fatal("expected pinned item without a build to be rejected")
+	}
+
+	built, number := f.build(t, f.feature, "feature/new", "rt-1")
+	planIDs, err := f.repository.FollowBuild(ctx, domain.BuildRecord{ID: built, ModuleID: f.feature, Environment: f.environment, Branch: "feature/new", Number: number})
+	if err != nil || len(planIDs) != 1 || planIDs[0] != plan.Detail.Plan.ID {
+		t.Fatalf("expected the first build to fill the pending item, got %v %v", planIDs, err)
+	}
+	detail, err := f.repository.GetTestPlanDetail(ctx, plan.Detail.Plan.ID)
+	if err != nil || detail.Items[0].BuildRecordID != built || detail.Items[0].RuntimeVersion != "rt-1" {
+		t.Fatalf("expected the item to carry the new build, got %+v %v", detail.Items, err)
+	}
+	if module := f.manifestBuild(t, "1001", "rt-1", f.feature); module.BuildRecordID != built || module.TestPlanID != plan.Detail.Plan.ID {
+		t.Fatalf("expected the member to get the test plan build, got %+v", module)
+	}
+
+	// 已有构建的条目改成另一个还没构建的分支时，条目回到等待状态。
+	result, err := f.repository.SetTestPlanItem(ctx, plan.Detail.Plan.ID, follow(f.feature, "feature/later"), false, f.userID)
+	if err != nil || result.Detail.Items[0].BuildRecordID != "" || result.Detail.Items[0].Branch != "feature/later" {
+		t.Fatalf("expected switching to an unbuilt branch to clear the build, got %+v %v", result.Detail.Items, err)
 	}
 }

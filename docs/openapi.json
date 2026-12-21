@@ -7106,12 +7106,12 @@
             "type": "string"
           },
           "buildNumber": {
-            "description": "Build number within the module.",
+            "description": "Build number within the module; 0 while waiting for a build.",
             "format": "int64",
             "type": "integer"
           },
           "buildRecordId": {
-            "description": "Current build record UUID.",
+            "description": "Current build record UUID. Empty when a follow item is waiting for the first succeeded build of its branch; the build fields below are then empty or zero, and members keep getting the normal release of this module.",
             "type": "string"
           },
           "commitAuthorName": {
