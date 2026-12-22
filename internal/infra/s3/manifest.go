@@ -62,6 +62,25 @@ func (ObjectReader) GetArtifactObject(ctx context.Context, record domain.BuildRe
 	}, nil
 }
 
+// GetArtifactObjectRange 按 HTTP Range 读取对象的一段，供下载断点续传。
+func (ObjectReader) GetArtifactObjectRange(ctx context.Context, record domain.BuildRecord, objectKey string, rangeHeader string) (domain.ArtifactObject, error) {
+	client, err := clientFromBuildRecord(record)
+	if err != nil {
+		return domain.ArtifactObject{}, err
+	}
+	object, err := client.GetObjectRange(ctx, objectKey, rangeHeader)
+	if err != nil {
+		return domain.ArtifactObject{}, err
+	}
+	return domain.ArtifactObject{
+		Body:          object.Body,
+		ContentType:   object.ContentType,
+		ContentLength: object.ContentLength,
+		ETag:          object.ETag,
+		ContentRange:  object.ContentRange,
+	}, nil
+}
+
 // PutArtifactObject 把 body 写到构建记录所用存储的 objectKey。
 func (ObjectPresigner) PutArtifactObject(ctx context.Context, record domain.BuildRecord, objectKey string, body []byte, contentType string) error {
 	client, err := clientFromBuildRecord(record)

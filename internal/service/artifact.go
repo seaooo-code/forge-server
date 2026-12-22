@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -26,6 +27,14 @@ type ArtifactBuildRepository interface {
 type ArtifactObjectReader interface {
 	GetArtifactObject(ctx context.Context, record domain.BuildRecord, objectKey string) (domain.ArtifactObject, error)
 }
+
+// ArtifactRangeObjectReader 可选实现：按 HTTP Range 读取对象的一段。对象读取器实现了它，下载才支持断点续传。
+type ArtifactRangeObjectReader interface {
+	GetArtifactObjectRange(ctx context.Context, record domain.BuildRecord, objectKey string, rangeHeader string) (domain.ArtifactObject, error)
+}
+
+// artifactRangePattern 只接受单个 bytes 区间（bytes=0-99、bytes=100-、bytes=-500），多区间和其他单位按整文件返回。
+var artifactRangePattern = regexp.MustCompile(`^bytes=(\d+-\d*|-\d+)$`)
 
 // ArtifactPatchStore 读取差分补丁，由 postgres.ArtifactPatchRepository 实现。
 type ArtifactPatchStore interface {
@@ -114,12 +123,18 @@ func (s *ArtifactService) DownloadArtifactFile(ctx context.Context, input domain
 		}
 		objectKey, name, contentType, sizeBytes = patch.ObjectKey, name+"."+patch.Algorithm, "application/octet-stream", patch.SizeBytes
 	}
-	object, err := s.objectReader.GetArtifactObject(ctx, record, objectKey)
+	var object domain.ArtifactObject
+	rangeReader, supportsRange := s.objectReader.(ArtifactRangeObjectReader)
+	if rangeHeader := strings.TrimSpace(normalized.Range); supportsRange && artifactRangePattern.MatchString(rangeHeader) {
+		object, err = rangeReader.GetArtifactObjectRange(ctx, record, objectKey, rangeHeader)
+	} else {
+		object, err = s.objectReader.GetArtifactObject(ctx, record, objectKey)
+	}
 	if err != nil {
 		return domain.ArtifactObject{}, err
 	}
 	object.ContentType = firstNonEmpty(object.ContentType, contentType)
-	if object.ContentLength <= 0 {
+	if object.ContentLength <= 0 && object.ContentRange == "" {
 		object.ContentLength = sizeBytes
 	}
 	object.Name = name
@@ -249,6 +264,7 @@ func normalizeArtifactDownloadInput(input domain.ArtifactDownloadInput) (domain.
 		BuildRecordID:   strings.TrimSpace(input.BuildRecordID),
 		Platform:        strings.TrimSpace(input.Platform),
 		PatchBase:       strings.TrimSpace(input.PatchBase),
+		Range:           strings.TrimSpace(input.Range),
 	}
 	if normalized.Platform != "" && !domain.IsValidPlatform(normalized.Platform) ||
 		normalized.PatchBase != "" && !isSHA256Hex(normalized.PatchBase) {

@@ -8,6 +8,7 @@
 
 - `release.health_unhealthy`：健康判定从其他状态变为 `unhealthy`（见 [release-health.md](release-health.md)）。
 - `release.auto_deactivated`：比例灰度因不健康被自动停用。
+- `role_request.created`（2026-12-22 新增）：有人申请这个应用的应用级角色。消息写明申请人、角色、期限和理由，@ 应用负责人，附「去审批」链接（`/access-requests`）。租户级角色的申请没有所属应用，不发。规则见 [permissions.md](permissions.md) 第 5 节。
 
 第一期只支持飞书群自定义机器人（Webhook）。选型依据是：告警的接收人是团队，发到群里就够；群机器人不需要申请应用权限，也不需要维护访问令牌。应用机器人能私聊，但每个租户都要配应用权限，留到需要私聊时再加。
 
@@ -58,9 +59,10 @@
 ## 5. 数据
 
 - `notification_channels`：id、tenant_id、application_id、类型、名称、加密后的 Webhook、预览、加密后的签名密钥、订阅的事件数组、启用状态、创建人、时间戳。与应用的外键是 `(tenant_id, application_id)` 组合外键。
-- `notification_deliveries`：id、channel_id、release_event_id、事件类型、快照、状态、尝试次数、下次尝试时间、最后错误、时间戳。`(channel_id, release_event_id)` 唯一。
+- `notification_deliveries`：id、channel_id、release_event_id、role_request_id、事件类型、快照、状态、尝试次数、下次尝试时间、最后错误、时间戳。release_event_id 和 role_request_id 恰好有一个非空；`(channel_id, release_event_id)` 唯一，`(channel_id, role_request_id)` 在非空时唯一。
+- 角色申请的投递在写入申请的同一个事务里入队，用 savepoint 隔离：入队失败只记日志，申请照常提交。
 
-迁移文件 `migrations/000013_notifications.sql`。
+迁移文件 `migrations/000013_notifications.sql`、`migrations/000022_role_request_notifications.sql`。
 
 ## 6. 接口
 

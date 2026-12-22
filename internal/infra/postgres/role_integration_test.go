@@ -141,3 +141,64 @@ func TestIntegrationResolveBuildEnvironmentProtection(t *testing.T) {
 		t.Fatalf("expected not found for invalid id, got %v", err)
 	}
 }
+
+// 应用级角色申请提交时，给该应用订阅了 role_request.created 的启用通道各写一条投递，@ 应用负责人；
+// 租户级申请没有所属应用，不写投递。
+func TestIntegrationRoleRequestNotifications(t *testing.T) {
+	pool := newIntegrationPool(t)
+	moduleID, _ := seedIntegrationModule(t, pool)
+	ctx := moduleTenantCtx(t, pool, moduleID)
+	tenantID, _ := domain.TenantIDFromContext(ctx)
+	roles := NewRoleRepository(pool)
+	notifications := NewNotificationRepository(pool)
+
+	var applicationID, slug, ownerID string
+	if err := pool.QueryRow(ctx, `select a.id, a.slug, coalesce(a.owner_user_id, '') from modules m join applications a on a.id = m.application_id where m.id = $1`, moduleID).Scan(&applicationID, &slug, &ownerID); err != nil {
+		t.Fatalf("query application: %v", err)
+	}
+	requesterID := "u-req-" + moduleID
+	if _, err := pool.Exec(ctx, `insert into users (id, tenant_id, name) values ($1, $2, '张三')`, requesterID, tenantID); err != nil {
+		t.Fatalf("seed requester: %v", err)
+	}
+	subscribed, err := notifications.CreateNotificationChannel(ctx, slug, domain.NotificationChannel{
+		Type: domain.NotificationChannelTypeFeishuBot, Name: "审批群", WebhookURL: "enc:hook", WebhookPreview: "…123456",
+		Events: []domain.NotificationEvent{domain.NotificationEventRoleRequestCreated}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("create subscribed channel: %v", err)
+	}
+	if _, err := notifications.CreateNotificationChannel(ctx, slug, domain.NotificationChannel{
+		Type: domain.NotificationChannelTypeFeishuBot, Name: "发布群", WebhookURL: "enc:hook2", WebhookPreview: "…654321",
+		Events: []domain.NotificationEvent{domain.NotificationEventHealthUnhealthy}, Enabled: true,
+	}); err != nil {
+		t.Fatalf("create unrelated channel: %v", err)
+	}
+
+	request, err := roles.CreateRoleRequest(ctx, requesterID, domain.RoleRequestInput{RoleKey: domain.RoleRelease, ApplicationID: applicationID, Reason: "上线", DurationDays: 7})
+	if err != nil {
+		t.Fatalf("create application request: %v", err)
+	}
+	deliveries, err := notifications.ListNotificationDeliveries(ctx, slug, subscribed.ID, 10)
+	if err != nil || len(deliveries) != 1 {
+		t.Fatalf("expected one delivery on the subscribed channel, got %+v err=%v", deliveries, err)
+	}
+	delivery := deliveries[0]
+	if delivery.EventType != domain.NotificationEventRoleRequestCreated || delivery.RoleRequestID != request.ID || delivery.ReleaseEventID != 0 {
+		t.Fatalf("unexpected delivery: %+v", delivery)
+	}
+	if delivery.Payload["requesterName"] != "张三" || delivery.Payload["roleName"] != "发布" || delivery.Payload["ownerUserId"] != ownerID || delivery.Payload["applicationSlug"] != slug {
+		t.Fatalf("unexpected payload: %+v", delivery.Payload)
+	}
+	var total int
+	if err := pool.QueryRow(ctx, `select count(*) from notification_deliveries where role_request_id = $1`, request.ID).Scan(&total); err != nil || total != 1 {
+		t.Fatalf("expected only the subscribed channel to get a delivery, got %d err=%v", total, err)
+	}
+
+	tenantRequest, err := roles.CreateRoleRequest(ctx, requesterID, domain.RoleRequestInput{RoleKey: domain.RoleAuditor, Reason: "审计"})
+	if err != nil {
+		t.Fatalf("create tenant request: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `select count(*) from notification_deliveries where role_request_id = $1`, tenantRequest.ID).Scan(&total); err != nil || total != 0 {
+		t.Fatalf("expected no delivery for a tenant-level request, got %d err=%v", total, err)
+	}
+}

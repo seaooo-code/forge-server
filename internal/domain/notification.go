@@ -22,12 +22,14 @@ type NotificationChannelType string
 
 const NotificationChannelTypeFeishuBot NotificationChannelType = "feishu_bot"
 
-// NotificationEvent 是可以订阅的事件，第一期只有两类发布健康事件，见 docs/notifications.md。
+// NotificationEvent 是可以订阅的事件，见 docs/notifications.md。
 type NotificationEvent string
 
 const (
 	NotificationEventHealthUnhealthy        NotificationEvent = "release.health_unhealthy"
 	NotificationEventReleaseAutoDeactivated NotificationEvent = "release.auto_deactivated"
+	// NotificationEventRoleRequestCreated：有人申请这个应用的应用级角色，@ 应用负责人去审批。
+	NotificationEventRoleRequestCreated NotificationEvent = "role_request.created"
 )
 
 // NotificationDeliveryStatus 是投递记录的状态。sending 带租约，租约过期后可以被其他实例重新领取。
@@ -69,10 +71,10 @@ func NotificationWebhookPreview(webhookURL string) string {
 	return "…" + trimmed[len(trimmed)-6:]
 }
 
-// IsValidNotificationEvent 只接受第一期支持的事件。
+// IsValidNotificationEvent 只接受已支持的事件。
 func IsValidNotificationEvent(event NotificationEvent) bool {
 	switch event {
-	case NotificationEventHealthUnhealthy, NotificationEventReleaseAutoDeactivated:
+	case NotificationEventHealthUnhealthy, NotificationEventReleaseAutoDeactivated, NotificationEventRoleRequestCreated:
 		return true
 	default:
 		return false
@@ -110,9 +112,11 @@ type NotificationChannelInput struct {
 
 // NotificationDelivery 是一条投递记录，Payload 是事件快照，消息在发送时渲染。
 type NotificationDelivery struct {
-	ID             int64
-	ChannelID      string
+	ID        int64
+	ChannelID string
+	// ReleaseEventID 和 RoleRequestID 恰好有一个非零：投递要么来自发布事件，要么来自角色申请。
 	ReleaseEventID int64
+	RoleRequestID  string
 	EventType      NotificationEvent
 	Payload        map[string]any
 	Status         NotificationDeliveryStatus

@@ -510,13 +510,16 @@ func baseOpenAPIDocument() *openapi3.T {
 			openapi3.WithPath("/api/v1/artifacts/applications/{applicationSlug}/modules/{moduleId}/environments/{environment}/builds/{buildId}/file", &openapi3.PathItem{
 				Get: func() *openapi3.Operation {
 					op := operation("downloadArtifactFile", "Download a single build artifact file", []string{"Artifacts"}, responses(
-						responseNoBody(http.StatusOK, "Artifact file stream."),
+						responseNoBody(http.StatusOK, "Artifact file stream. Sent with Accept-Ranges: bytes and Cache-Control: private, max-age=31536000, immutable, because the URL contains the build id and its content never changes."),
+						responseNoBody(http.StatusPartialContent, "Part of the file, returned when the request has a single bytes Range header (bytes=0-99, bytes=100- or bytes=-500); Content-Range tells which part. Use it to resume an interrupted download. Multiple ranges are not supported and get the whole file."),
 						response(http.StatusBadRequest, "Invalid artifact request.", schemaRef("ErrorResponse")),
 						response(http.StatusUnauthorized, "Console session or artifact token is required.", schemaRef("ErrorResponse")),
 						response(http.StatusNotFound, "Artifact not found.", schemaRef("ErrorResponse")),
 						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
 					))
-					op.Parameters = artifactDownloadParameters()
+					op.Parameters = append(artifactDownloadParameters(), &openapi3.ParameterRef{Value: openapi3.NewHeaderParameter("Range").
+						WithDescription("Optional single bytes range to resume a download, for example bytes=1048576-.").
+						WithSchema(stringSchema("HTTP Range header."))})
 					op.Security = artifactAccessSecurityRequirements()
 					return op
 				}(),
@@ -3145,7 +3148,7 @@ func feishuUserSearchResponseSchema() *openapi3.Schema {
 }
 
 func notificationEventSchema() *openapi3.Schema {
-	return enumStringSchema("Subscribed event.", string(domain.NotificationEventHealthUnhealthy), string(domain.NotificationEventReleaseAutoDeactivated))
+	return enumStringSchema("Subscribed event. role_request.created fires when someone requests an application-scoped role of this application.", string(domain.NotificationEventHealthUnhealthy), string(domain.NotificationEventReleaseAutoDeactivated), string(domain.NotificationEventRoleRequestCreated))
 }
 
 func notificationChannelSchema() *openapi3.Schema {

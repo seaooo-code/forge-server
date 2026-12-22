@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"forge-server/internal/domain"
@@ -22,12 +24,19 @@ type ArtifactAccessTokenRepository interface {
 	UpdateArtifactAccessToken(ctx context.Context, id string, input domain.ArtifactAccessTokenUpdateInput) (domain.ArtifactAccessToken, error)
 }
 
+// artifactAccessTokenTouchInterval 是同一个令牌两次写「最近使用时间」的最短间隔。
+// 令牌内置在 App 里，所有设备共用一个，每次拉包和下载都写库会让这一行成为写入热点。
+const artifactAccessTokenTouchInterval = time.Minute
+
 type ArtifactAccessTokenService struct {
 	repository ArtifactAccessTokenRepository
+	touchMu    sync.Mutex
+	// lastTouched 记录本进程里每个令牌上次写入的时间；多实例各自节流，最近使用时间仍然最多晚一分钟。
+	lastTouched map[string]time.Time
 }
 
 func NewArtifactAccessTokenService(repository ArtifactAccessTokenRepository) *ArtifactAccessTokenService {
-	return &ArtifactAccessTokenService{repository: repository}
+	return &ArtifactAccessTokenService{repository: repository, lastTouched: map[string]time.Time{}}
 }
 
 func (s *ArtifactAccessTokenService) ListArtifactAccessTokens(ctx context.Context) ([]domain.ArtifactAccessToken, error) {
@@ -104,11 +113,28 @@ func (s *ArtifactAccessTokenService) ValidateArtifactAccessToken(ctx context.Con
 	if record.ExpiresAt != nil && !record.ExpiresAt.After(time.Now()) {
 		return result, nil
 	}
-	if err := s.repository.TouchArtifactAccessToken(ctx, record.ID); err != nil {
-		return domain.ArtifactAccessTokenValidationResult{}, err
-	}
+	s.touch(ctx, record.ID)
 	result.Allowed = true
 	return result, nil
+}
+
+// touch 更新令牌的最近使用时间，同一令牌在 artifactAccessTokenTouchInterval 内只写一次。
+// 写失败只记日志：最近使用时间是展示用的，不能因此拒绝客户端拉包。
+func (s *ArtifactAccessTokenService) touch(ctx context.Context, id string) {
+	now := time.Now()
+	s.touchMu.Lock()
+	if last, ok := s.lastTouched[id]; ok && now.Sub(last) < artifactAccessTokenTouchInterval {
+		s.touchMu.Unlock()
+		return
+	}
+	s.lastTouched[id] = now
+	s.touchMu.Unlock()
+	if err := s.repository.TouchArtifactAccessToken(ctx, id); err != nil {
+		slog.WarnContext(ctx, "touch artifact access token failed", "token", id, "error", err)
+		s.touchMu.Lock()
+		delete(s.lastTouched, id)
+		s.touchMu.Unlock()
+	}
 }
 
 func generateArtifactAccessToken() (string, error) {

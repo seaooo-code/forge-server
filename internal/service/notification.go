@@ -360,6 +360,9 @@ func sampleNotificationDelivery(channel domain.NotificationChannel, applicationS
 
 // renderFeishuMessage 把快照渲染成富文本消息。openID 非空时 @ 负责人；test 为 true 时标题带「测试」。
 func renderFeishuMessage(delivery domain.NotificationDelivery, openID string, consoleURL string, test bool) map[string]any {
+	if delivery.EventType == domain.NotificationEventRoleRequestCreated {
+		return renderRoleRequestMessage(delivery.Payload, openID, consoleURL)
+	}
 	payload := delivery.Payload
 	title := "发布健康告警"
 	if delivery.EventType == domain.NotificationEventReleaseAutoDeactivated {
@@ -487,4 +490,39 @@ func floatValue(value any) float64 {
 		return float64(typed)
 	}
 	return 0
+}
+
+// renderRoleRequestMessage 渲染「有人申请应用级角色」的消息，@ 应用负责人，链接到控制台的「待我审批」。
+func renderRoleRequestMessage(payload map[string]any, openID string, consoleURL string) map[string]any {
+	applicationName, _ := payload["applicationName"].(string)
+	applicationSlug, _ := payload["applicationSlug"].(string)
+	requesterName, _ := payload["requesterName"].(string)
+	roleName, _ := payload["roleName"].(string)
+	reason, _ := payload["reason"].(string)
+	duration := "永久"
+	if days := intValue(payload["durationDays"]); days > 0 {
+		duration = fmt.Sprintf("%d 天", days)
+	}
+	applicationLine := "应用：" + applicationSlug
+	if applicationName != "" {
+		applicationLine = fmt.Sprintf("应用：%s（%s）", applicationName, applicationSlug)
+	}
+	lines := [][]map[string]any{
+		{text(fmt.Sprintf("%s 申请「%s」角色", requesterName, roleName))},
+		{text(applicationLine)},
+		{text("期限：" + duration)},
+		{text("理由：" + reason)},
+	}
+	if openID != "" {
+		lines = append(lines, []map[string]any{{"tag": "text", "text": "负责人："}, {"tag": "at", "user_id": openID}})
+	}
+	if consoleURL != "" {
+		lines = append(lines, []map[string]any{{"tag": "a", "text": "去审批", "href": consoleURL + "/access-requests"}})
+	}
+	return map[string]any{
+		"msg_type": "post",
+		"content": map[string]any{
+			"post": map[string]any{"zh_cn": map[string]any{"title": "权限申请待审批", "content": lines}},
+		},
+	}
 }

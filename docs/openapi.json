@@ -4209,10 +4209,11 @@
           "events": {
             "description": "Subscribed events.",
             "items": {
-              "description": "Subscribed event.",
+              "description": "Subscribed event. role_request.created fires when someone requests an application-scoped role of this application.",
               "enum": [
                 "release.health_unhealthy",
-                "release.auto_deactivated"
+                "release.auto_deactivated",
+                "role_request.created"
               ],
               "type": "string"
             },
@@ -4269,10 +4270,11 @@
           "events": {
             "description": "Events to notify. At least one.",
             "items": {
-              "description": "Subscribed event.",
+              "description": "Subscribed event. role_request.created fires when someone requests an application-scoped role of this application.",
               "enum": [
                 "release.health_unhealthy",
-                "release.auto_deactivated"
+                "release.auto_deactivated",
+                "role_request.created"
               ],
               "type": "string"
             },
@@ -4327,10 +4329,11 @@
           "events": {
             "description": "Events to notify. At least one.",
             "items": {
-              "description": "Subscribed event.",
+              "description": "Subscribed event. role_request.created fires when someone requests an application-scoped role of this application.",
               "enum": [
                 "release.health_unhealthy",
-                "release.auto_deactivated"
+                "release.auto_deactivated",
+                "role_request.created"
               ],
               "type": "string"
             },
@@ -4404,10 +4407,11 @@
             "type": "string"
           },
           "eventType": {
-            "description": "Subscribed event.",
+            "description": "Subscribed event. role_request.created fires when someone requests an application-scoped role of this application.",
             "enum": [
               "release.health_unhealthy",
-              "release.auto_deactivated"
+              "release.auto_deactivated",
+              "role_request.created"
             ],
             "type": "string"
           },
@@ -10154,11 +10158,23 @@
               "description": "Base file SHA-256, 64 lowercase hex characters.",
               "type": "string"
             }
+          },
+          {
+            "description": "Optional single bytes range to resume a download, for example bytes=1048576-.",
+            "in": "header",
+            "name": "Range",
+            "schema": {
+              "description": "HTTP Range header.",
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Artifact file stream."
+            "description": "Artifact file stream. Sent with Accept-Ranges: bytes and Cache-Control: private, max-age=31536000, immutable, because the URL contains the build id and its content never changes."
+          },
+          "206": {
+            "description": "Part of the file, returned when the request has a single bytes Range header (bytes=0-99, bytes=100- or bytes=-500); Content-Range tells which part. Use it to resume an interrupted download. Multiple ranges are not supported and get the whole file."
           },
           "400": {
             "content": {

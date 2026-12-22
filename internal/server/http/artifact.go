@@ -125,11 +125,16 @@ func (h artifactHandler) downloadFile(c echo.Context) error {
 		Platform:        c.QueryParam("platform"),
 		Path:            c.QueryParam("path"),
 		PatchBase:       c.QueryParam("patchBase"),
+		Range:           c.Request().Header.Get("Range"),
 	})
 	if err != nil {
 		return artifactErrorResponse(c, err)
 	}
 	defer object.Body.Close()
+
+	// 地址里带构建 ID，同一地址的内容不会变，客户端和中间缓存都可以长期缓存。
+	c.Response().Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	c.Response().Header().Set("Accept-Ranges", "bytes")
 
 	contentType := object.ContentType
 	if contentType == "" {
@@ -146,7 +151,12 @@ func (h artifactHandler) downloadFile(c echo.Context) error {
 			"filename": object.Name,
 		}))
 	}
-	return c.Stream(http.StatusOK, contentType, object.Body)
+	status := http.StatusOK
+	if object.ContentRange != "" {
+		c.Response().Header().Set("Content-Range", object.ContentRange)
+		status = http.StatusPartialContent
+	}
+	return c.Stream(status, contentType, object.Body)
 }
 
 func (h artifactHandler) manifest(c echo.Context) error {

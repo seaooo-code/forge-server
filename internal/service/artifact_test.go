@@ -421,3 +421,49 @@ func TestArtifactServiceManifestDropsFeatureIncompatibleWithCommon(t *testing.T)
 		t.Fatalf("expected profile to be dropped as common_incompatible, got %+v", manifest.MissingModules)
 	}
 }
+
+type fakeRangeArtifactObjectReader struct {
+	fakeArtifactObjectReader
+	lastRange string
+}
+
+func (r *fakeRangeArtifactObjectReader) GetArtifactObjectRange(_ context.Context, _ domain.BuildRecord, objectKey string, rangeHeader string) (domain.ArtifactObject, error) {
+	r.lastObjectKey = objectKey
+	r.lastRange = rangeHeader
+	return domain.ArtifactObject{Body: io.NopCloser(strings.NewReader("body")), ContentLength: 4, ContentRange: "bytes 8-11/12"}, nil
+}
+
+// 合法的单区间 Range 交给对象读取器按区间读；多区间等不支持的格式按整文件返回。
+func TestArtifactServiceDownloadRange(t *testing.T) {
+	record := testArtifactBuildRecord(testArtifactBuildID, "module-profile")
+	manifestReader := &fakeServiceArtifactManifestReader{manifests: map[string]domain.ArtifactManifest{
+		record.ID: {Files: []domain.ArtifactManifestFile{{Path: "assets/icon.png", ObjectKey: "k/assets/icon.png", SizeBytes: 12}}},
+	}}
+	input := domain.ArtifactDownloadInput{ApplicationSlug: "seaooo", ModuleID: "module-profile", Environment: "qa", BuildRecordID: record.ID, Path: "assets/icon.png"}
+
+	for _, tc := range []struct {
+		rangeHeader string
+		wantRange   string
+	}{
+		{"bytes=8-", "bytes=8-"},
+		{"bytes=0-3", "bytes=0-3"},
+		{"bytes=-4", "bytes=-4"},
+		{"bytes=0-1,4-5", ""},
+		{"items=0-1", ""},
+	} {
+		objects := &fakeRangeArtifactObjectReader{fakeArtifactObjectReader: fakeArtifactObjectReader{object: domain.ArtifactObject{Body: io.NopCloser(strings.NewReader("whole")), ContentLength: 12}}}
+		service := NewArtifactService(&fakeArtifactRepository{downloadRecord: record}, &fakeArtifactBuildRepository{}, manifestReader, objects)
+		input.Range = tc.rangeHeader
+		object, err := service.DownloadArtifactFile(context.Background(), input)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.rangeHeader, err)
+		}
+		object.Body.Close()
+		if objects.lastRange != tc.wantRange {
+			t.Fatalf("%s: expected range %q passed to storage, got %q", tc.rangeHeader, tc.wantRange, objects.lastRange)
+		}
+		if (tc.wantRange != "") != (object.ContentRange != "") {
+			t.Fatalf("%s: unexpected content range %q", tc.rangeHeader, object.ContentRange)
+		}
+	}
+}

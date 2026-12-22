@@ -437,3 +437,33 @@ func TestGetArtifactManifestConditionalRequest(t *testing.T) {
 		t.Fatalf("expected 200 with new ETag after manifest changed, got %d etag=%q", changed.Code, changed.Header().Get("ETag"))
 	}
 }
+
+// 带 Range 请求时把 Range 交给服务，服务返回区间就回 206 和 Content-Range；下载都带长期缓存头。
+func TestDownloadArtifactFileRange(t *testing.T) {
+	service := &fakeArtifactService{object: domain.ArtifactObject{
+		Body:          io.NopCloser(strings.NewReader("body")),
+		ContentType:   "image/png",
+		ContentLength: 4,
+		ContentRange:  "bytes 6-9/10",
+		Name:          "icon.png",
+	}}
+	e := New(config.Config{}, testArtifactDependencies(service))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/artifacts/applications/seaooo/modules/module-profile/environments/qa/builds/018f4d7a-0a6c-789b-9c12-36a4dfd9c001/file?path=assets/icon.png", nil)
+	req.Header.Set("Range", "bytes=6-")
+	addTestArtifactBearer(req)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "body" {
+		t.Fatalf("expected 206 with the range body, got %d %q", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Content-Range") != "bytes 6-9/10" || rec.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("unexpected range headers: %v", rec.Header())
+	}
+	if rec.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
+		t.Fatalf("unexpected cache control: %q", rec.Header().Get("Cache-Control"))
+	}
+	if service.lastDownloadInput.Range != "bytes=6-" {
+		t.Fatalf("expected the range header to reach the service, got %q", service.lastDownloadInput.Range)
+	}
+}

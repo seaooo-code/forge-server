@@ -33,6 +33,8 @@ type ArtifactDownloadInput struct {
 	Path     string
 	// PatchBase 非空时下载该文件相对这个基线 sha256 的差分补丁，而不是文件本身。
 	PatchBase string
+	// Range 是客户端的 HTTP Range 头（只支持单个 bytes 区间），非空时只返回这一段，用于断点续传。
+	Range string
 }
 
 type ArtifactManifestInput struct {
@@ -156,8 +158,10 @@ type ArtifactObject struct {
 	Body          io.ReadCloser
 	ContentType   string
 	ContentLength int64
-	ETag          string
-	Name          string
-	ObjectKey     string
-	Path          string
+	// ContentRange 非空表示只返回了请求的区间，值是要回给客户端的 Content-Range。
+	ContentRange string
+	ETag         string
+	Name         string
+	ObjectKey    string
+	Path         string
 }

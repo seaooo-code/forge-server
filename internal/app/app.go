@@ -107,7 +107,9 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	buildService := service.NewBuildServiceWithManifestReader(buildRepository, artifactManifestReader).WithSucceededHook(buildTriggerService)
 	artifactRepository := postgres.NewArtifactRepository(postgresPool, secrets)
 	pullStatsService := service.NewArtifactPullStatsService(postgres.NewArtifactPullStatsRepository(postgresPool), logger)
-	artifactService := service.NewArtifactService(artifactRepository, buildRepository, artifactManifestReader, artifactObjectReader).
+	// 拉包和下载都读产物清单，构建成功后清单不变，按构建缓存在进程内。
+	cachedManifestReader := service.NewCachedArtifactManifestReader(artifactManifestReader, service.DefaultArtifactManifestCacheSize)
+	artifactService := service.NewArtifactService(artifactRepository, buildRepository, cachedManifestReader, artifactObjectReader).
 		WithPullRecorder(pullStatsService).
 		WithPatches(postgres.NewArtifactPatchRepository(postgresPool))
 	artifactAccessTokenRepository := postgres.NewArtifactAccessTokenRepository(postgresPool)

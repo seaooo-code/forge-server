@@ -486,3 +486,20 @@ func TestNotificationTestMessageExplainsMissingLink(t *testing.T) {
 		t.Fatalf("expected link and matching note, got %s", withURL)
 	}
 }
+
+// 角色申请消息写明谁申请了哪个应用的什么角色、理由和期限，@ 负责人，并链接到待审批页面。
+func TestRenderRoleRequestMessage(t *testing.T) {
+	delivery := domain.NotificationDelivery{
+		EventType: domain.NotificationEventRoleRequestCreated,
+		Payload: map[string]any{
+			"applicationName": "小米汽车", "applicationSlug": "micar", "requesterName": "张三",
+			"roleName": "发布", "reason": "负责 12 月版本上线", "durationDays": float64(7),
+		},
+	}
+	got := renderedJSON(t, renderFeishuMessage(delivery, "ou_owner", "https://forge.example.com", false))
+	for _, want := range []string{"权限申请待审批", "张三 申请「发布」角色", "小米汽车（micar）", "期限：7 天", "负责 12 月版本上线", `"user_id":"ou_owner"`, "https://forge.example.com/access-requests"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("expected %q in message: %s", want, got)
+		}
+	}
+}

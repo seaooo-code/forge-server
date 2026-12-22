@@ -71,6 +71,8 @@ type Object struct {
 	ContentType   string
 	ContentLength int64
 	ETag          string
+	// ContentRange 只在按区间读取时有值。
+	ContentRange string
 }
 
 func NewClient(opts Options) (*Client, error) {
@@ -164,14 +166,23 @@ func (c *Client) PutObject(ctx context.Context, key string, body io.Reader, cont
 }
 
 func (c *Client) GetObject(ctx context.Context, key string) (Object, error) {
+	return c.GetObjectRange(ctx, key, "")
+}
+
+// GetObjectRange 读取对象；rangeHeader 非空时按 HTTP Range 只读一段，例如 bytes=100-。
+func (c *Client) GetObjectRange(ctx context.Context, key string, rangeHeader string) (Object, error) {
 	if strings.TrimSpace(key) == "" {
 		return Object{}, ErrInvalidKey
 	}
 
-	output, err := c.client.GetObject(ctx, &awss3.GetObjectInput{
+	input := &awss3.GetObjectInput{
 		Bucket: aws.String(c.bucket),
 		Key:    aws.String(key),
-	})
+	}
+	if rangeHeader != "" {
+		input.Range = aws.String(rangeHeader)
+	}
+	output, err := c.client.GetObject(ctx, input)
 	if err != nil {
 		if isNotFound(err) {
 			err = errors.Join(ErrObjectNotFound, err)
@@ -184,6 +195,7 @@ func (c *Client) GetObject(ctx context.Context, key string) (Object, error) {
 		ContentType:   aws.ToString(output.ContentType),
 		ContentLength: aws.ToInt64(output.ContentLength),
 		ETag:          aws.ToString(output.ETag),
+		ContentRange:  aws.ToString(output.ContentRange),
 	}, nil
 }
 

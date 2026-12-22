@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -140,6 +141,8 @@ func TestArtifactAccessTokenServiceValidateUnknownToken(t *testing.T) {
 }
 
 type fakeArtifactAccessTokenRepository struct {
+	touchCount      int
+	touchErr        error
 	findErr         error
 	findToken       domain.ArtifactAccessToken
 	lastCreateInput domain.ArtifactAccessTokenStoredInput
@@ -175,9 +178,35 @@ func (r *fakeArtifactAccessTokenRepository) ListArtifactAccessTokens(context.Con
 
 func (r *fakeArtifactAccessTokenRepository) TouchArtifactAccessToken(_ context.Context, id string) error {
 	r.touchedID = id
-	return nil
+	r.touchCount++
+	return r.touchErr
 }
 
 func (r *fakeArtifactAccessTokenRepository) UpdateArtifactAccessToken(context.Context, string, domain.ArtifactAccessTokenUpdateInput) (domain.ArtifactAccessToken, error) {
 	return domain.ArtifactAccessToken{}, nil
+}
+
+// 同一令牌一分钟内只写一次最近使用时间；写失败不拒绝请求，下次请求再重试写入。
+func TestValidateArtifactAccessTokenThrottlesTouch(t *testing.T) {
+	repository := &fakeArtifactAccessTokenRepository{findToken: domain.ArtifactAccessToken{ID: "tok-1", Status: domain.ArtifactAccessTokenStatusActive}}
+	service := NewArtifactAccessTokenService(repository)
+	ctx := context.Background()
+	for range 5 {
+		result, err := service.ValidateArtifactAccessToken(ctx, "fat_token")
+		if err != nil || !result.Allowed {
+			t.Fatalf("validate: %+v %v", result, err)
+		}
+	}
+	if repository.touchCount != 1 {
+		t.Fatalf("expected one touch within the interval, got %d", repository.touchCount)
+	}
+
+	failing := &fakeArtifactAccessTokenRepository{findToken: domain.ArtifactAccessToken{ID: "tok-2", Status: domain.ArtifactAccessTokenStatusActive}, touchErr: errors.New("db down")}
+	service = NewArtifactAccessTokenService(failing)
+	if result, err := service.ValidateArtifactAccessToken(ctx, "fat_token"); err != nil || !result.Allowed {
+		t.Fatalf("expected a touch failure not to reject the request, got %+v %v", result, err)
+	}
+	if _, _ = service.ValidateArtifactAccessToken(ctx, "fat_token"); failing.touchCount != 2 {
+		t.Fatalf("expected a failed touch to be retried on the next request, got %d", failing.touchCount)
+	}
 }

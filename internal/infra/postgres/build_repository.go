@@ -458,6 +458,9 @@ func (r *BuildRepository) AcquireNextBuildRecord(ctx context.Context, workerID s
 	for _, mode := range modes {
 		modeValues = append(modeValues, string(mode))
 	}
+	if err := r.cancelSupersededWebhookBuilds(ctx); err != nil {
+		return domain.BuildRecord{}, err
+	}
 	record, err := scanBuildRecord(r.pool.QueryRow(ctx, `
 		with picked as (
 			select br.id
@@ -497,6 +500,40 @@ func (r *BuildRepository) AcquireNextBuildRecord(ctx context.Context, workerID s
 		return domain.BuildRecord{}, err
 	}
 	return record, nil
+}
+
+// supersededBuildMessage 是被同分支更新的推送取代、没有执行就取消的构建的说明。
+const supersededBuildMessage = "同分支有更新的推送，已跳过这次构建，改为构建最新提交"
+
+// cancelSupersededWebhookBuilds 取消已经被同分支更新的推送取代的排队构建：同一模块、环境、分支下，
+// 有更晚触发的 webhook 构建在排队或执行时，更早的、还没开始执行的 webhook 构建不再执行。
+// 只处理 webhook 触发的构建，手动构建是用户明确要求的，照常执行。见 docs/build-control.md 第 3 节。
+// 多个 worker 同时执行是幂等的：只会把 pending 改成 canceled。
+func (r *BuildRepository) cancelSupersededWebhookBuilds(ctx context.Context) error {
+	if _, err := r.pool.Exec(ctx, `
+		update build_records br
+		set
+			status = 'canceled',
+			lease_expires_at = null,
+			error_message = $1,
+			finished_at = now(),
+			updated_at = now()
+		where br.status = 'pending'
+			and br.trigger_type = 'webhook'
+			and exists (
+				select 1
+				from build_records newer
+				where newer.module_id = br.module_id
+					and newer.environment_id = br.environment_id
+					and newer.branch = br.branch
+					and newer.trigger_type = 'webhook'
+					and newer.status in ('pending', 'running')
+					and (newer.queued_at, newer.created_at, newer.id) > (br.queued_at, br.created_at, br.id)
+			)
+	`, supersededBuildMessage); err != nil {
+		return fmt.Errorf("cancel superseded webhook builds: %w", err)
+	}
+	return nil
 }
 
 // CompleteBuildRecord 只在构建仍由 workerID 持有（status = 'running' 且 worker_id 一致）时写入结果，否则返回 ErrBuildLeaseLost，

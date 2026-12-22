@@ -31,6 +31,15 @@ worker 领取构建时多一个条件：同一模块、环境、分支下没有�
 
 排在同分支前一个构建后面的构建不计入 `forge_build_queue_waiting` 和 `forge_build_queue_oldest_wait_seconds`，这两个指标只统计 worker 现在就能领取的构建，避免按排队时长扩容时多扩出领不到构建的 worker。
 
+
+### 3.1 跳过被取代的推送（2026-12-22）
+
+同分支连续推送时，排队中、还没开始执行的旧 webhook 构建会被更新的推送取代：worker 每次领取构建前，把这些构建标为「已取消」，说明是「同分支有更新的推送，已跳过这次构建，改为构建最新提交」。
+
+- 只处理 webhook 触发的构建；手动构建是用户明确要求的，照常排队执行。
+- 已经在执行的构建不受影响，跑完为止。
+- 实现见 `internal/infra/postgres/build_repository.go` 的 `cancelSupersededWebhookBuilds`。
+
 ## 4. 依赖产物不存在时的报错
 
 Feature 模块构建依赖的 Common 构建产物不在存储里时（产物被清理，或环境换了存储配置），报错改为「依赖构建 #N：产物已不在存储里……请重新构建并发布所属 Common 模块」，不再提示存储没有公开访问地址。

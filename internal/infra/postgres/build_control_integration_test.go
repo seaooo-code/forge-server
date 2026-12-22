@@ -152,3 +152,59 @@ func mustBuildSummary(t *testing.T, repository *BuildRepository, moduleID string
 	}
 	return summary
 }
+
+// 同分支连续推送时，排队中的旧 webhook 构建被更新的推送取代，不再执行；手动构建和其他分支不受影响。
+func TestIntegrationSupersededWebhookBuildsAreSkipped(t *testing.T) {
+	pool := newIntegrationPool(t)
+	moduleID, environment := seedIntegrationModule(t, pool)
+	repository := NewBuildRepository(pool, integrationSecrets(t))
+	resetBuildQueue(t, integrationCtx(), repository)
+
+	webhook := func(branch string, commit string) domain.BuildRecord {
+		t.Helper()
+		record, err := repository.CreateBuildRecord(integrationCtx(), domain.BuildRecordInput{
+			ModuleID: moduleID, Environment: environment, Branch: branch, CommitSHA: commit,
+			TriggerType: domain.BuildTriggerTypeWebhook, TriggerID: "push-" + commit,
+		})
+		if err != nil {
+			t.Fatalf("create webhook build %s: %v", commit, err)
+		}
+		return record
+	}
+	running := webhook("main", "aaaaaaa1")
+	if got := acquireID(t, repository, "worker-1"); got != running.ID {
+		t.Fatalf("expected the first push to run, got %s", got)
+	}
+	older := webhook("main", "aaaaaaa2")
+	manual := createBranchBuild(t, repository, moduleID, environment, "main")
+	newest := webhook("main", "aaaaaaa3")
+	other := webhook("feature/login", "bbbbbbb1")
+
+	// 领取时 older 被 newest 取代；main 上还有执行中的构建，所以这次领到的是其他分支。
+	if got := acquireID(t, repository, "worker-2"); got != other.ID {
+		t.Fatalf("expected the other branch build, got %s", got)
+	}
+	status := func(id string) (string, string) {
+		var value, message string
+		if err := pool.QueryRow(integrationCtx(), `select status, error_message from build_records where id = $1`, id).Scan(&value, &message); err != nil {
+			t.Fatalf("query build: %v", err)
+		}
+		return value, message
+	}
+	if value, message := status(older.ID); value != "canceled" || message != supersededBuildMessage {
+		t.Fatalf("expected the older push to be skipped, got %s %q", value, message)
+	}
+	for _, id := range []string{running.ID, manual.ID, newest.ID} {
+		if value, _ := status(id); value == "canceled" {
+			t.Fatalf("expected %s not to be skipped", id)
+		}
+	}
+
+	// 执行中的构建结束后，按顺序先执行手动构建，再执行最新的推送。
+	if _, err := repository.FailBuildRecord(integrationCtx(), running.ID, "worker-1", "boom"); err != nil {
+		t.Fatalf("finish running build: %v", err)
+	}
+	if got := acquireID(t, repository, "worker-3"); got != manual.ID {
+		t.Fatalf("expected the manual build next, got %s", got)
+	}
+}

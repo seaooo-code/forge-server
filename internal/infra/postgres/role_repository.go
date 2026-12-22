@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"forge-server/internal/domain"
@@ -283,8 +285,14 @@ func (r *RoleRepository) CreateRoleRequest(ctx context.Context, requesterUserID 
 	if err != nil {
 		return domain.RoleRequest{}, err
 	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.RoleRequest{}, fmt.Errorf("begin create role request: %w", err)
+	}
+	defer rollbackMigration(ctx, tx)
+
 	id := newPrefixedID("rr")
-	tag, err := r.pool.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		insert into role_requests (id, tenant_id, requester_user_id, role_key, application_id, reason, duration_days, status)
 		select $1, $2, $3, $4, nullif($5, ''), $6, nullif($7::integer, 0), 'pending'
 		where $5 = '' or exists(select 1 from applications where id = $5 and tenant_id = $2)
@@ -301,7 +309,77 @@ func (r *RoleRepository) CreateRoleRequest(ctx context.Context, requesterUserID 
 		}
 		return domain.RoleRequest{}, fmt.Errorf("insert role request: %w", err)
 	}
+	notifyErr := enqueueRoleRequestNotificationsSafely(ctx, tx, id)
+	if err := tx.Commit(ctx); err != nil {
+		return domain.RoleRequest{}, fmt.Errorf("commit create role request: %w", err)
+	}
+	if notifyErr != nil {
+		// 申请已经提交，通知没写进去只记日志：通知是次要功能，不能让申请失败。
+		slog.WarnContext(ctx, "enqueue role request notification failed", "request", id, "error", notifyErr)
+	}
 	return r.GetRoleRequest(ctx, id)
+}
+
+// enqueueRoleRequestNotificationsSafely 在 savepoint 里给申请所属应用订阅了 role_request.created 的通道写投递。
+// 只有应用级申请有所属应用；租户级申请没有应用通道，不发。写入失败只回滚到 savepoint，申请照常提交。
+func enqueueRoleRequestNotificationsSafely(ctx context.Context, tx pgx.Tx, requestID string) error {
+	if _, err := tx.Exec(ctx, `savepoint role_request_notifications`); err != nil {
+		return fmt.Errorf("savepoint role request notifications: %w", err)
+	}
+	if err := enqueueRoleRequestNotifications(ctx, tx, requestID); err != nil {
+		if _, rollbackErr := tx.Exec(ctx, `rollback to savepoint role_request_notifications`); rollbackErr != nil {
+			return fmt.Errorf("%w; rollback savepoint: %v", err, rollbackErr)
+		}
+		return err
+	}
+	return nil
+}
+
+func enqueueRoleRequestNotifications(ctx context.Context, tx pgx.Tx, requestID string) error {
+	var applicationID, applicationSlug, applicationName, ownerUserID string
+	var requesterName, roleKey, customRoleName, reason string
+	var durationDays int
+	err := tx.QueryRow(ctx, `
+		select coalesce(a.id, ''), coalesce(a.slug, ''), coalesce(a.name, ''), coalesce(a.owner_user_id, ''),
+			u.name, q.role_key, coalesce(cr.name, ''), q.reason, coalesce(q.duration_days, 0)
+		from role_requests q
+		join users u on u.id = q.requester_user_id
+		left join applications a on a.id = q.application_id
+		left join custom_roles cr on cr.id = q.role_key and cr.tenant_id = q.tenant_id
+		where q.id = $1
+	`, requestID).Scan(&applicationID, &applicationSlug, &applicationName, &ownerUserID,
+		&requesterName, &roleKey, &customRoleName, &reason, &durationDays)
+	if err != nil {
+		return fmt.Errorf("query role request for notification: %w", err)
+	}
+	if applicationID == "" {
+		return nil
+	}
+	roleName, _ := roleDisplay(roleKey, customRoleName, "")
+	raw, err := json.Marshal(map[string]any{
+		"applicationId":   applicationID,
+		"applicationName": applicationName,
+		"applicationSlug": applicationSlug,
+		"ownerUserId":     ownerUserID,
+		"requestId":       requestID,
+		"requesterName":   requesterName,
+		"roleName":        roleName,
+		"reason":          reason,
+		"durationDays":    durationDays,
+	})
+	if err != nil {
+		return fmt.Errorf("encode role request notification: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		insert into notification_deliveries (channel_id, role_request_id, event_type, payload, status, next_attempt_at)
+		select c.id, $1, $2, $3, 'pending', now()
+		from notification_channels c
+		where c.application_id = $4 and c.enabled and $2::text = any(c.events)
+		on conflict (channel_id, role_request_id) where role_request_id is not null do nothing
+	`, requestID, string(domain.NotificationEventRoleRequestCreated), raw, applicationID); err != nil {
+		return fmt.Errorf("enqueue role request notifications: %w", err)
+	}
+	return nil
 }
 
 func (r *RoleRepository) GetRoleRequest(ctx context.Context, id string) (domain.RoleRequest, error) {

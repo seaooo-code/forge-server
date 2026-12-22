@@ -150,7 +150,7 @@ func (r *NotificationRepository) ListNotificationDeliveries(ctx context.Context,
 		return nil, err
 	}
 	rows, err := r.pool.Query(ctx, `
-		select d.id, d.channel_id, d.release_event_id, d.event_type, d.payload, d.status, d.attempts,
+		select d.id, d.channel_id, coalesce(d.release_event_id, 0), coalesce(d.role_request_id, ''), d.event_type, d.payload, d.status, d.attempts,
 			d.next_attempt_at, d.last_error, d.created_at, d.sent_at
 		from notification_deliveries d
 		join notification_channels c on c.id = d.channel_id
@@ -196,7 +196,7 @@ func (r *NotificationRepository) ClaimNotificationDeliveries(ctx context.Context
 			)
 			returning d.*
 		)
-		select cl.id, cl.channel_id, cl.release_event_id, cl.event_type, cl.payload, cl.status, cl.attempts,
+		select cl.id, cl.channel_id, coalesce(cl.release_event_id, 0), coalesce(cl.role_request_id, ''), cl.event_type, cl.payload, cl.status, cl.attempts,
 			cl.next_attempt_at, cl.last_error, cl.created_at, cl.sent_at,
 			c.id, c.tenant_id, c.application_id, c.type, c.name, c.webhook_preview, c.events, c.enabled,
 			coalesce(c.created_by_user_id, ''), c.created_at, c.updated_at, c.webhook_encrypted, c.secret_encrypted
@@ -219,7 +219,7 @@ func (r *NotificationRepository) ClaimNotificationDeliveries(ctx context.Context
 		var events []string
 		var sentAt *time.Time
 		if err := rows.Scan(
-			&item.Delivery.ID, &item.Delivery.ChannelID, &item.Delivery.ReleaseEventID, &eventType, &payload, &status,
+			&item.Delivery.ID, &item.Delivery.ChannelID, &item.Delivery.ReleaseEventID, &item.Delivery.RoleRequestID, &eventType, &payload, &status,
 			&item.Delivery.Attempts, &item.Delivery.NextAttemptAt, &item.Delivery.LastError, &item.Delivery.CreatedAt, &sentAt,
 			&item.Channel.ID, &item.Channel.TenantID, &item.Channel.ApplicationID, &channelType, &item.Channel.Name,
 			&item.Channel.WebhookPreview, &events, &item.Channel.Enabled, &item.Channel.CreatedByUserID,
@@ -439,7 +439,7 @@ func scanNotificationDelivery(row pgx.Row) (domain.NotificationDelivery, error) 
 	var payload []byte
 	var sentAt *time.Time
 	if err := row.Scan(
-		&delivery.ID, &delivery.ChannelID, &delivery.ReleaseEventID, &eventType, &payload, &status,
+		&delivery.ID, &delivery.ChannelID, &delivery.ReleaseEventID, &delivery.RoleRequestID, &eventType, &payload, &status,
 		&delivery.Attempts, &delivery.NextAttemptAt, &delivery.LastError, &delivery.CreatedAt, &sentAt,
 	); err != nil {
 		return domain.NotificationDelivery{}, fmt.Errorf("scan notification delivery: %w", err)
