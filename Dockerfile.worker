@@ -1,0 +1,27 @@
+# 能执行 Docker 构建的 forge-worker 镜像：带 git、docker CLI 和 buildx，处理 dockerfile、adapter 和 gitlab_ci 三种构建。
+# 镜像里没有 Docker daemon，运行时挂载宿主机的 /var/run/docker.sock。能访问 socket 等于能控制宿主机上的所有容器，
+# 只应构建受信任的仓库。只处理 gitlab_ci 时用默认 Dockerfile 加 FORGE_ROLE=worker。部署说明见 docs/deployment.md 第 7 节。
+
+ARG GO_IMAGE=golang:1.25-bookworm
+# 官方 docker CLI 镜像基于 Alpine，已包含 git、docker CLI、buildx 和 CA 证书，不需要再安装系统包。
+ARG RUNTIME_IMAGE=docker:29-cli
+
+FROM ${GO_IMAGE} AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+# 静态编译，不依赖运行镜像的 libc。
+ENV CGO_ENABLED=0 GOOS=linux
+RUN go build -trimpath -ldflags "-s -w" -o /out/forge-worker ./cmd/forge-worker
+
+FROM ${RUNTIME_IMAGE}
+# 迁移按相对路径 migrations/ 读取，工作目录必须包含它。
+WORKDIR /app
+COPY --from=build /out/forge-worker /app/
+COPY migrations/ /app/migrations/
+COPY LICENSE /licenses/forge-server/LICENSE
+# 以 root 运行：docker.sock 的属组在不同宿主机上不一样，非 root 用户不一定有权限访问。
+# 覆盖基础镜像的 docker-entrypoint.sh，让 SIGTERM 直接到达 forge-worker，优雅退出才会生效。
+ENTRYPOINT ["/app/forge-worker"]
+CMD []

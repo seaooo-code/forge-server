@@ -1,6 +1,6 @@
 # 部署说明
 
-本文说明 forge-server（API 进程）和只处理 `gitlab_ci` 构建的 worker 的镜像和容器部署（见第 6 节）。`dockerfile` 和 `adapter` 构建的 worker 需要访问 Docker daemon，部署方式另定。扩缩容机制见 [worker 扩缩容](worker-scaling.md)。前端部署见 forge-console 的 `docs/deployment.md`。
+本文说明 forge-server（API 进程）和只处理 `gitlab_ci` 构建的 worker 的镜像和容器部署（见第 6 节）。`dockerfile` 和 `adapter` 构建的 worker 需要访问 Docker daemon，见第 7 节。单机部署整套服务见 forge-console 的 `docs/deployment.md` 第 5 节。扩缩容机制见 [worker 扩缩容](worker-scaling.md)。前端部署见 forge-console 的 `docs/deployment.md`。
 
 ## 1. 镜像
 
@@ -174,3 +174,25 @@ worker 和 API 使用同一个镜像（小米内部用 `Dockerfile.xiaomi`），
 出站网络：数据库、GitLab（`git.n.xiaomi.com`，创建 pipeline、读日志、下载 artifacts）、产物所在的 FDS S3 域名。使用依赖注入时，CI 的 runner 还要能访问存储的公开地址。
 
 worker 启动时也会执行 `migrations/`，和 API 同时发布没有问题。
+
+## 7. 部署 worker（执行 Docker 构建）
+
+`dockerfile` 和 `adapter` 构建要在 worker 里执行 git 和 docker 命令。[`Dockerfile.worker`](../Dockerfile.worker) 基于官方 `docker:cli` 镜像，包含 git、docker CLI 和 buildx，默认启动 `forge-worker`，不需要设置 `FORGE_ROLE`：
+
+```bash
+docker build -f Dockerfile.worker -t forge-worker:local .
+./scripts/worker-image-smoke.sh forge-worker:local
+docker run -d --stop-timeout 150 \
+  --env-file <环境变量文件> \
+  -e FORGE_WORKER_SHUTDOWN_GRACE=2m \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  forge-worker:local
+```
+
+- 镜像里没有 Docker daemon，必须挂载宿主机的 `docker.sock`。没有挂载时 worker 会自动禁用 `dockerfile` 和 `adapter`，只处理 `gitlab_ci`。
+- 能访问 `docker.sock` 等于能以 root 权限控制宿主机。只构建受信任的仓库；需要构建不受信任的代码时，用独立的机器或虚拟机运行 worker。
+- 容器以 root 运行，因为 `docker.sock` 的属组在不同宿主机上不一样。
+- 构建上下文和产物都由 docker CLI 通过 socket 传输，`FORGE_WORKER_WORK_DIR` 不需要挂载到宿主机。
+- 构建架构跟随宿主机。arm64 宿主机上运行 amd64 的构建镜像需要模拟，速度较慢。
+- 启动日志的 `build modes enabled on this worker` 会列出实际启用的构建方式，部署后先检查这一行。
+- 环境变量与第 6 节相同，但不设置 `FORGE_ROLE`，也不要把 `FORGE_WORKER_BUILD_MODES` 限制为 `gitlab_ci`。
