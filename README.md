@@ -44,7 +44,7 @@ flowchart LR
 
 - Go 1.25 或更高版本
 - PostgreSQL 15 或更高版本
-- 飞书开放平台应用
+- 飞书开放平台应用（可选，只在启用飞书身份源时需要）
 - 运行 `forge-worker` 时还需要 Git、可用的 Docker daemon 和 S3 兼容对象存储
 
 ### 准备配置
@@ -62,9 +62,9 @@ HTTP        http://127.0.0.1:8080
 
 PostgreSQL 中需要提前创建 `forge_server` 数据库。API 启动时会连接 PostgreSQL 并执行迁移，数据库不可用会导致初始化失败。
 
-飞书登录不需要环境变量。首次启动时租户表为空，日志会打印一行 `platform not initialized` 和 `setupToken`；打开控制台会进入「初始化平台」页面，填入令牌和飞书 App ID、App Secret 即可。之后第一个登录的用户成为 SuperAdmin，其他租户在「平台 → 租户」维护。租户之间完全隔离，见 [docs/tenants.md](docs/tenants.md)。
+首次启动时租户表为空，日志会打印一行 `platform not initialized` 和 `setupToken`。打开控制台进入「初始化平台」页面，填入令牌、租户信息和本地管理员账号。初始化会原子创建首个租户、本地身份和 SuperAdmin 授权，不需要飞书应用。其他租户和可选的飞书身份源在「平台 → 租户」维护。租户之间完全隔离，见 [docs/tenants.md](docs/tenants.md)。
 
-每个飞书应用都要把 `{前端地址}/login/feishu/callback`（本地是 `http://127.0.0.1:5173/login/feishu/callback`）加进重定向 URL 白名单。与本地 `forge-console` 联调时同时保持：
+启用飞书身份源时，飞书应用要把 `{前端地址}/login/feishu/callback`（本地是 `http://127.0.0.1:5173/login/feishu/callback`）加进重定向 URL 白名单。与本地 `forge-console` 联调时同时保持：
 
 ```dotenv
 HTTP_CORS_ALLOW_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
@@ -107,6 +107,7 @@ ENV_FILE=/path/to/forge.env go run ./cmd/forge-server
 | --- | --- |
 | `APP_*` | 运行环境和优雅关闭超时 |
 | `HTTP_*` | 监听地址、CORS origin、header 和 credentials |
+| `FORGE_AUTH_*` | 本地账号会话有效期和会话 Cookie 的 `Secure` 属性 |
 | `POSTGRES_*` | PostgreSQL DSN 和连接池；`POSTGRES_PASSWORD_COMMAND` 可选，连接前执行命令取密码 |
 | `FEISHU_*` | 只剩调试开关 `FEISHU_DEBUG_LOG_SEARCH_RESPONSE`；租户在控制台维护，回调地址由前端传入，scope 写在代码里 |
 | `GITHUB_*` | GitHub App、回调地址、API 与 Web 地址 |

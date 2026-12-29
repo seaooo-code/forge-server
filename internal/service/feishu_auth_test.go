@@ -28,7 +28,7 @@ func TestFeishuAuthServiceCompleteAuthorization(t *testing.T) {
 		},
 	}
 	repository := &fakeAuthUserRepository{}
-	service := NewFeishuAuthService(client, repository, testFeishuTenantResolver(), nil)
+	service, _ := newTestFeishuAuthServices(client, repository)
 
 	if _, err := service.CompleteAuthorization(context.Background(), "xiaomi", "https://evil.example.com/steal", "auth-code"); err != domain.ErrInvalidFeishuRedirectURI {
 		t.Fatalf("expected invalid redirect rejected, got %v", err)
@@ -71,7 +71,7 @@ func TestFeishuAuthServiceGetSessionExpiresWhenTenantDisabled(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			repository := &fakeAuthUserRepository{session: session}
-			service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver(), nil)
+			_, service := newTestFeishuAuthServices(fakeFeishuClient{}, repository)
 
 			if _, err := service.GetSession(context.Background(), "session-token"); err != domain.ErrSessionExpired {
 				t.Fatalf("expected session expired for disabled tenant, got %v", err)
@@ -101,7 +101,7 @@ func TestFeishuAuthServiceGetSessionRefreshesWithHomeTenantApp(t *testing.T) {
 		s.ActiveTenant = domain.TenantSummary{ID: "other", Name: "其他"}
 	})
 	repository := &fakeAuthUserRepository{session: session, platformAdmin: true}
-	service := NewFeishuAuthService(client, repository, testFeishuTenantResolver(), nil)
+	_, service := newTestFeishuAuthServices(client, repository)
 
 	result, err := service.GetSession(context.Background(), "session-token")
 	if err != nil {
@@ -127,7 +127,7 @@ func TestFeishuAuthServiceMovesNonSuperAdminBackToHomeTenant(t *testing.T) {
 		s.ActiveTenant = domain.TenantSummary{ID: "other", Name: "其他"}
 	})
 	repository := &fakeAuthUserRepository{session: session}
-	service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver(), nil)
+	_, service := newTestFeishuAuthServices(fakeFeishuClient{}, repository)
 
 	result, err := service.GetSession(context.Background(), "session-token")
 	if err != nil {
@@ -142,7 +142,7 @@ func TestFeishuAuthServiceSwitchTenant(t *testing.T) {
 	session := activeTestSession(time.Now(), nil)
 
 	repository := &fakeAuthUserRepository{session: session}
-	service := NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver(), nil)
+	_, service := newTestFeishuAuthServices(fakeFeishuClient{}, repository)
 	if _, err := service.SwitchTenant(context.Background(), "session-token", "other"); !errors.Is(err, domain.ErrTenantSwitchForbidden) {
 		t.Fatalf("expected tenant admin switch forbidden, got %v", err)
 	}
@@ -151,7 +151,7 @@ func TestFeishuAuthServiceSwitchTenant(t *testing.T) {
 	}
 
 	repository = &fakeAuthUserRepository{session: session, platformAdmin: true}
-	service = NewFeishuAuthService(fakeFeishuClient{}, repository, testFeishuTenantResolver(), nil)
+	_, service = newTestFeishuAuthServices(fakeFeishuClient{}, repository)
 	if _, err := service.SwitchTenant(context.Background(), "session-token", "other"); err != nil {
 		t.Fatalf("expected super admin switch allowed, got %v", err)
 	}
@@ -166,6 +166,7 @@ func activeTestSession(now time.Time, mutate func(*domain.AuthSession)) domain.A
 		UserID:                        "user-1",
 		IdentityID:                    "identity-1",
 		ActiveTenantID:                "xiaomi",
+		ExpiresAt:                     now.Add(24 * time.Hour),
 		ProviderAccessToken:           "access-token",
 		ProviderAccessTokenExpiresAt:  now.Add(time.Hour),
 		ProviderRefreshToken:          "refresh-token",
@@ -181,6 +182,13 @@ func activeTestSession(now time.Time, mutate func(*domain.AuthSession)) domain.A
 		mutate(&session)
 	}
 	return session
+}
+
+func newTestFeishuAuthServices(client fakeFeishuClient, repository *fakeAuthUserRepository) (*FeishuAuthService, *AuthService) {
+	auth := NewAuthService(repository, nil)
+	feishu := NewFeishuAuthService(client, testFeishuTenantResolver(), auth)
+	auth.RegisterSessionRefresher(domain.IdentityProviderFeishu, feishu)
+	return feishu, auth
 }
 
 type fakeFeishuClient struct {

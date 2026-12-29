@@ -27,6 +27,18 @@ func TestTenantServiceCreateEncryptsSecretAndHidesIt(t *testing.T) {
 	}
 }
 
+func TestTenantServiceCreatesTenantWithoutFeishuAdapter(t *testing.T) {
+	store := newFakeFeishuTenantStore()
+	service := NewTenantService(store, fakeSecretBox{})
+	created, err := service.CreateTenant(context.Background(), domain.TenantInput{ID: "default", Name: "默认租户"})
+	if err != nil {
+		t.Fatalf("create tenant without feishu: %v", err)
+	}
+	if created.FeishuAppID != "" || created.FeishuAppSecret != "" {
+		t.Fatalf("expected optional feishu adapter to stay empty, got %+v", created)
+	}
+}
+
 func TestTenantServiceRejectsInvalidInput(t *testing.T) {
 	service := NewTenantService(newFakeFeishuTenantStore(), fakeSecretBox{})
 	valid := domain.TenantInput{ID: "xiaomi", Name: "小米", FeishuAppID: "cli_aaaaaaaaaaaa", FeishuAppSecret: "s"}
@@ -88,34 +100,60 @@ func TestTenantServiceResolveLoginTenant(t *testing.T) {
 	}
 }
 
-func TestTenantServiceSetupFirstTenant(t *testing.T) {
-	store := newFakeFeishuTenantStore()
-	service := NewTenantService(store, fakeSecretBox{})
-	input := domain.TenantInput{ID: "xiaomi", Name: "小米", FeishuAppID: "cli_aaaaaaaaaaaa", FeishuAppSecret: "plain"}
+func TestSetupServiceCreatesFirstLocalAdmin(t *testing.T) {
+	store := &fakePlatformSetupStore{required: true}
+	service := NewSetupService(store, fakePasswordHasher{})
+	input := domain.PlatformSetupInput{TenantID: "xiaomi", TenantName: "小米", AdminUsername: "Admin", AdminName: "管理员", AdminEmail: "admin@example.com", AdminPassword: "password-long-enough"}
 
-	if _, err := service.SetupFirstTenant(context.Background(), "", input); !errors.Is(err, domain.ErrPlatformSetupCompleted) {
-		t.Fatalf("expected setup closed before PrepareSetup, got %v", err)
+	if _, err := service.Initialize(context.Background(), "", input); !errors.Is(err, domain.ErrPlatformSetupCompleted) {
+		t.Fatalf("expected setup closed before Prepare, got %v", err)
 	}
-	token, err := service.PrepareSetup(context.Background())
+	token, err := service.Prepare(context.Background())
 	if err != nil || len(token) < 32 {
 		t.Fatalf("expected setup token, got %q %v", token, err)
 	}
-	if _, err := service.SetupFirstTenant(context.Background(), "wrong", input); !errors.Is(err, domain.ErrInvalidSetupToken) {
+	if _, err := service.Initialize(context.Background(), "wrong", input); !errors.Is(err, domain.ErrInvalidSetupToken) {
 		t.Fatalf("expected wrong token rejected, got %v", err)
 	}
-	created, err := service.SetupFirstTenant(context.Background(), token, input)
-	if err != nil || created.ID != "xiaomi" || created.FeishuAppSecret != "" {
-		t.Fatalf("setup first tenant: %+v %v", created, err)
+	created, err := service.Initialize(context.Background(), token, input)
+	if err != nil || created.ID != "xiaomi" || created.AuthProviders[0] != domain.IdentityProviderLocal {
+		t.Fatalf("setup local admin: %+v %v", created, err)
 	}
-	if stored := store.tenants["xiaomi"]; stored.FeishuAppSecret != "enc:plain" || stored.Status != domain.TenantStatusActive {
-		t.Fatalf("unexpected stored tenant: %+v", stored)
+	if store.input.AdminUsername != "admin" || store.passwordHash != "hash:password-long-enough" {
+		t.Fatalf("unexpected stored local admin: %+v hash=%q", store.input, store.passwordHash)
 	}
-	if _, err := service.SetupFirstTenant(context.Background(), token, input); !errors.Is(err, domain.ErrPlatformSetupCompleted) {
+	if _, err := service.Initialize(context.Background(), token, input); !errors.Is(err, domain.ErrPlatformSetupCompleted) {
 		t.Fatalf("expected token single use, got %v", err)
 	}
-	if again, _ := service.PrepareSetup(context.Background()); again != "" {
+	if again, _ := service.Prepare(context.Background()); again != "" {
 		t.Fatal("expected no setup token once a tenant exists")
 	}
+}
+
+type fakePlatformSetupStore struct {
+	required     bool
+	input        domain.PlatformSetupInput
+	passwordHash string
+}
+
+func (s *fakePlatformSetupStore) SetupRequired(context.Context) (bool, error) {
+	return s.required, nil
+}
+
+func (s *fakePlatformSetupStore) CreateFirstLocalAdmin(_ context.Context, tenant domain.Tenant, input domain.PlatformSetupInput, passwordHash string) (domain.Tenant, bool, error) {
+	if !s.required {
+		return domain.Tenant{}, false, nil
+	}
+	s.required = false
+	s.input, s.passwordHash = input, passwordHash
+	return tenant, true, nil
+}
+
+type fakePasswordHasher struct{}
+
+func (fakePasswordHasher) Hash(value string) (string, error) { return "hash:" + value, nil }
+func (fakePasswordHasher) Verify(encoded string, value string) (bool, error) {
+	return encoded == "hash:"+value, nil
 }
 
 type fakeFeishuTenantStore struct {

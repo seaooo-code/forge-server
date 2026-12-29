@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// TenantRepository 读写租户和租户的飞书登录配置。app_secret 列存 secretbox 密文，加解密由 service 负责。
+// TenantRepository 读写租户和可选的飞书登录配置。app_secret 列存 secretbox 密文，加解密由 service 负责。
 type TenantRepository struct {
 	pool *pgxpool.Pool
 }
@@ -22,7 +22,12 @@ func NewTenantRepository(pool *pgxpool.Pool) *TenantRepository {
 }
 
 const tenantSelect = `
-	select t.id, t.name, t.status, t.sort_order, coalesce(f.app_id, ''), coalesce(f.app_secret, ''), t.created_at, t.updated_at
+	select t.id, t.name, t.status, t.sort_order, coalesce(f.app_id, ''), coalesce(f.app_secret, ''),
+		exists (
+			select 1 from user_identities i join users u on u.id = i.user_id
+			where u.tenant_id = t.id and i.provider = 'local'
+		),
+		t.created_at, t.updated_at
 	from tenants t
 	left join tenant_feishu_apps f on f.tenant_id = t.id`
 
@@ -131,11 +136,12 @@ func (r *TenantRepository) UpdateTenant(ctx context.Context, tenant domain.Tenan
 	if tag.RowsAffected() == 0 {
 		return domain.Tenant{}, domain.ErrTenantNotFound
 	}
-	if tenant.FeishuAppSecret != "" {
+	if tenant.FeishuAppID != "" && tenant.FeishuAppSecret != "" {
 		if _, err := tx.Exec(ctx, `
-			update tenant_feishu_apps set app_secret = $2, updated_at = now() where tenant_id = $1
-		`, tenant.ID, tenant.FeishuAppSecret); err != nil {
-			return domain.Tenant{}, fmt.Errorf("update tenant feishu app: %w", err)
+			insert into tenant_feishu_apps (tenant_id, app_id, app_secret) values ($1, $2, $3)
+			on conflict (tenant_id) do update set app_secret = excluded.app_secret, updated_at = now()
+		`, tenant.ID, tenant.FeishuAppID, tenant.FeishuAppSecret); err != nil {
+			return domain.Tenant{}, tenantConflict(err)
 		}
 	}
 	if tenant.Status == domain.TenantStatusDisabled {
@@ -163,16 +169,19 @@ func insertTenant(ctx context.Context, tx pgx.Tx, tenant domain.Tenant) error {
 	`, tenant.ID, tenant.Name, tenant.Status, tenant.SortOrder); err != nil {
 		return tenantConflict(err)
 	}
-	if _, err := tx.Exec(ctx, `
-		insert into tenant_feishu_apps (tenant_id, app_id, app_secret) values ($1, $2, $3)
-	`, tenant.ID, tenant.FeishuAppID, tenant.FeishuAppSecret); err != nil {
-		return tenantConflict(err)
+	if tenant.FeishuAppID != "" {
+		if _, err := tx.Exec(ctx, `
+			insert into tenant_feishu_apps (tenant_id, app_id, app_secret) values ($1, $2, $3)
+		`, tenant.ID, tenant.FeishuAppID, tenant.FeishuAppSecret); err != nil {
+			return tenantConflict(err)
+		}
 	}
 	return nil
 }
 
 func scanTenant(row pgx.Row) (domain.Tenant, error) {
 	var tenant domain.Tenant
+	var localAuth bool
 	if err := row.Scan(
 		&tenant.ID,
 		&tenant.Name,
@@ -180,6 +189,7 @@ func scanTenant(row pgx.Row) (domain.Tenant, error) {
 		&tenant.SortOrder,
 		&tenant.FeishuAppID,
 		&tenant.FeishuAppSecret,
+		&localAuth,
 		&tenant.CreatedAt,
 		&tenant.UpdatedAt,
 	); err != nil {
@@ -187,6 +197,12 @@ func scanTenant(row pgx.Row) (domain.Tenant, error) {
 			return domain.Tenant{}, domain.ErrTenantNotFound
 		}
 		return domain.Tenant{}, fmt.Errorf("scan tenant: %w", err)
+	}
+	if localAuth {
+		tenant.AuthProviders = append(tenant.AuthProviders, domain.IdentityProviderLocal)
+	}
+	if tenant.FeishuAppID != "" {
+		tenant.AuthProviders = append(tenant.AuthProviders, domain.IdentityProviderFeishu)
 	}
 	return tenant, nil
 }

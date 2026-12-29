@@ -116,20 +116,21 @@ docker build -f Dockerfile.xiaomi -t forge-server:xiaomi .
 
 - 日志为 JSON，写 stdout。
 - 收到 SIGTERM 后在 `APP_SHUTDOWN_TIMEOUT`（默认 10 秒）内优雅退出。
-- session cookie 目前没有设置 `Secure` 属性，HTTPS 下可以正常使用；后续建议在 HTTPS 部署时加上。
+- 非 `local` 环境默认给 session cookie 设置 `Secure`；也可以用 `FORGE_AUTH_COOKIE_SECURE` 显式控制。本地账号会话有效期由 `FORGE_AUTH_LOCAL_SESSION_TTL` 配置，默认 24 小时。
 
-### 4.5 租户与飞书登录
+### 4.5 租户与身份源
 
-飞书登录不需要环境变量。首次部署后：
+首次部署后：
 
 1. 在服务日志里找到 `platform not initialized` 这一行，复制其中的 `setupToken`。令牌只在当前进程内有效，重启后会重新生成；所以首次部署只运行 1 个实例。
-2. 打开控制台，会进入「初始化平台」页面。填写令牌、租户名称和飞书应用的 App ID、App Secret。
-3. 回到登录页登录。**第一个登录的用户会成为 SuperAdmin，同时成为该租户的 TenantAdmin**，请自己先完成登录。之后初始化入口永久关闭，其他租户在「平台 → 租户」维护。
+2. 打开控制台进入「初始化平台」页面，填写令牌、首个租户和本地管理员账号。密码至少 12 个字符。
+3. 初始化成功后使用本地账号登录。这个账号已经是 SuperAdmin，初始化入口永久关闭。
 
 - **租户之间完全隔离**：存储、环境、应用、模块、构建、发布、提测单、代码源、构建适配器、GitHub App、制品访问令牌都归属一个租户。租户内可以有同名环境（例如每个租户都有 `prod`）；应用 slug 全平台唯一，客户端拉包地址按 slug 找到应用后自动限定在它的租户内。
-- **角色**：`SuperAdmin` 是平台级角色，可以管理租户并切换进入任意租户；`TenantAdmin`、`ReleaseAdmin`、`Auditor` 只在用户所属租户内生效。新租户里还没有 `TenantAdmin` 时，第一个登录的用户自动获得。
-- 每个租户用一个飞书自建应用登录。登录页列出所有启用中的租户，只有一个时不显示选择框。
-- App Secret 用 `FORGE_SECRET_KEY` 加密存库，接口不返回。App ID 创建后不能修改：同一个人在不同应用下的 open_id 不同，换应用应新建租户。
+- **角色**：`SuperAdmin` 是平台级角色，可以管理租户并切换进入任意租户；其他角色按租户或应用授权。
+- 本地身份的密码使用 Argon2id 哈希保存在 `local_credentials`，不会用 `FORGE_SECRET_KEY` 加密，也不会被接口返回。第一期只在首次初始化时创建本地管理员，普通本地用户管理后续实现。
+- 飞书是可选身份源。配置后登录页才显示飞书按钮；未配置飞书时，平台核心功能仍可运行。
+- 飞书 App Secret 用 `FORGE_SECRET_KEY` 加密存库，接口不返回。App ID 配置后不能修改。
 - 同一租户的账号互不相通：同一个人在不同租户下是两个用户，角色和应用成员要分别授予。通讯录搜索用当前登录用户自己的飞书 token，只能搜到自己所属租户的人；SuperAdmin 切换进其他租户时只能从该租户已有的用户里选。
 - 停用租户会立即让它的所有会话失效；平台至少要保留一个启用中的租户。
 - 每个租户的飞书应用都要把 `https://<前端域名>/login/feishu/callback` 加进重定向 URL 白名单（回调地址由前端按自身域名传入，后端只接受这个路径），并开通 `offline_access`、`contact:user:search`、`contact:contact.base:readonly`、`contact:user.email:readonly`（见 README 飞书登录一节）。
@@ -140,7 +141,7 @@ docker build -f Dockerfile.xiaomi -t forge-server:xiaomi .
 1. `GET /healthz` 返回 `{"status":"ok"}`；
 2. `GET /readyz` 返回 `ready`，`postgres` 是 `ok`；
 3. 经前端域名访问 `GET /api/v1/ping`，返回 forge-server 的 JSON；
-4. 走一遍飞书登录；
+4. 使用本地管理员登录；若配置了飞书，再走一遍飞书登录；
 5. 在 GitLab 项目里发送一次 webhook 测试请求，确认能收到。
 
 ## 6. 部署 worker（只处理 gitlab_ci 构建）

@@ -6,7 +6,8 @@ import (
 )
 
 var (
-	ErrUserNotFound = errors.New("user not found")
+	ErrUserNotFound       = errors.New("user not found")
+	ErrInvalidCredentials = errors.New("invalid credentials")
 	// ErrUserTenantMismatch 表示引用的用户不属于当前租户，例如把其他租户的人设为负责人。
 	ErrUserTenantMismatch = errors.New("user does not belong to current tenant")
 )
@@ -32,6 +33,7 @@ type UserSummary struct {
 type IdentityProvider string
 
 const IdentityProviderFeishu IdentityProvider = "feishu"
+const IdentityProviderLocal IdentityProvider = "local"
 
 // UserIdentity 是用户的一种登录身份。(Provider, Issuer, Subject) 全平台唯一：
 // 飞书身份的 Issuer 是飞书 App ID，Subject 是 open_id。

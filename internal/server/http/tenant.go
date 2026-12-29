@@ -25,13 +25,14 @@ type tenantRequest struct {
 }
 
 type tenantResponse struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	FeishuAppID string `json:"feishuAppId"`
-	Status      string `json:"status"`
-	SortOrder   int    `json:"sortOrder"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+	ID            string                    `json:"id"`
+	Name          string                    `json:"name"`
+	FeishuAppID   string                    `json:"feishuAppId"`
+	AuthProviders []domain.IdentityProvider `json:"authProviders"`
+	Status        string                    `json:"status"`
+	SortOrder     int                       `json:"sortOrder"`
+	CreatedAt     string                    `json:"createdAt"`
+	UpdatedAt     string                    `json:"updatedAt"`
 }
 
 type tenantsResponse struct {
@@ -138,12 +139,13 @@ func tenantErrorResponse(c echo.Context, err error) error {
 
 func newTenantResponse(tenant domain.Tenant) tenantResponse {
 	return tenantResponse{
-		ID:          tenant.ID,
-		Name:        tenant.Name,
-		FeishuAppID: tenant.FeishuAppID,
-		Status:      string(tenant.Status),
-		SortOrder:   tenant.SortOrder,
-		CreatedAt:   formatTime(tenant.CreatedAt),
-		UpdatedAt:   formatTime(tenant.UpdatedAt),
+		ID:            tenant.ID,
+		Name:          tenant.Name,
+		FeishuAppID:   tenant.FeishuAppID,
+		AuthProviders: tenant.AuthProviders,
+		Status:        string(tenant.Status),
+		SortOrder:     tenant.SortOrder,
+		CreatedAt:     formatTime(tenant.CreatedAt),
+		UpdatedAt:     formatTime(tenant.UpdatedAt),
 	}
 }

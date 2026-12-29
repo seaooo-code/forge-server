@@ -12,8 +12,9 @@ import (
 )
 
 type codeSourceHandler struct {
-	authService        FeishuAuthService
+	authService        ConsoleAuthService
 	authorization      AuthorizationService
+	cookieSecure       bool
 	installRedirectURL string
 	service            CodeSourceService
 }
@@ -108,12 +109,13 @@ type codeSourceRepositoryResponse struct {
 	WebURL               string `json:"webUrl"`
 }
 
-func registerCodeSourceRoutes(group *echo.Group, publicGroup *echo.Group, service CodeSourceService, authService FeishuAuthService, authorization AuthorizationService, installRedirectURL string) {
+func registerCodeSourceRoutes(group *echo.Group, publicGroup *echo.Group, service CodeSourceService, authService ConsoleAuthService, authorization AuthorizationService, installRedirectURL string, cookieSecure bool) {
 	handler := codeSourceHandler{
 		authService:        authService,
 		authorization:      authorization,
 		installRedirectURL: installRedirectURL,
 		service:            service,
+		cookieSecure:       cookieSecure,
 	}
 
 	// GitHub App 创建与安装流程。
@@ -394,10 +396,10 @@ func (h codeSourceHandler) currentSession(c echo.Context) (domain.ConsoleSession
 		return session, true, nil
 	}
 	if h.authService == nil {
-		return domain.ConsoleSession{}, false, c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "feishu auth unavailable"})
+		return domain.ConsoleSession{}, false, c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "auth unavailable"})
 	}
 
-	sessionToken, ok := feishuSessionToken(c)
+	sessionToken, ok := consoleSessionToken(c)
 	if !ok {
 		return domain.ConsoleSession{}, false, c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 	}
@@ -407,15 +409,12 @@ func (h codeSourceHandler) currentSession(c echo.Context) (domain.ConsoleSession
 		if errors.Is(err, domain.ErrSessionNotFound) ||
 			errors.Is(err, domain.ErrSessionExpired) ||
 			errors.Is(err, domain.ErrFeishuAuthorization) {
-			clearFeishuSessionCookie(c)
+			clearConsoleSessionCookie(c, h.cookieSecure)
 			return domain.ConsoleSession{}, false, c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-		}
-		if errors.Is(err, domain.ErrFeishuAuthNotConfigured) {
-			return domain.ConsoleSession{}, false, c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "feishu auth not configured"})
 		}
 		return domain.ConsoleSession{}, false, c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 	}
-	setFeishuSessionCookie(c, session)
+	setConsoleSessionCookie(c, session, h.cookieSecure)
 	setConsoleSession(c, session)
 
 	return session, true, nil

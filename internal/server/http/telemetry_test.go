@@ -79,25 +79,25 @@ func TestTelemetryLogsHTTPPayloads(t *testing.T) {
 	response := mapValue(t, body, "response")
 
 	requestPayload := mapValue(t, request, "body")
-	if got := mapLookup(t, requestPayload, "password").AsString(); got != "plain" {
-		t.Fatalf("expected structured request body password, got %q", got)
+	if got := mapLookup(t, requestPayload, "password").AsString(); got != "[REDACTED]" {
+		t.Fatalf("expected redacted request body password, got %q", got)
 	}
 
 	requestHeaders := mapValue(t, request, "headers")
 	authValues := mapLookup(t, requestHeaders, "Authorization").AsSlice()
-	if len(authValues) != 1 || authValues[0].AsString() != "Bearer raw-token" {
-		t.Fatalf("expected raw authorization header, got %#v", authValues)
+	if len(authValues) != 1 || authValues[0].AsString() != "[REDACTED]" {
+		t.Fatalf("expected redacted authorization header, got %#v", authValues)
 	}
 
 	query := mapValue(t, request, "query")
 	queryParams := mapValue(t, query, "params")
 	tokenValues := mapLookup(t, queryParams, "token").AsSlice()
-	if len(tokenValues) != 1 || tokenValues[0].AsString() != "query-token" {
-		t.Fatalf("expected raw query token, got %#v", tokenValues)
+	if len(tokenValues) != 1 || tokenValues[0].AsString() != "[REDACTED]" {
+		t.Fatalf("expected redacted query token, got %#v", tokenValues)
 	}
 
 	responsePayload := mapValue(t, response, "body")
-	if got := mapLookup(t, responsePayload, "error").AsString(); got != "feishu auth unavailable" {
+	if got := mapLookup(t, responsePayload, "error").AsString(); got != "auth unavailable" {
 		t.Fatalf("expected structured response error, got %q", got)
 	}
 	if got := mapLookup(t, response, "statusCode").AsInt64(); got != int64(http.StatusServiceUnavailable) {

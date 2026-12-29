@@ -2,12 +2,8 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/subtle"
-	"encoding/base64"
 	"fmt"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"forge-server/internal/domain"
@@ -17,18 +13,13 @@ type TenantStore interface {
 	CreateTenant(ctx context.Context, tenant domain.Tenant) (domain.Tenant, error)
 	GetTenant(ctx context.Context, id string) (domain.Tenant, error)
 	ListTenants(ctx context.Context) ([]domain.Tenant, error)
-	CreateFirstTenant(ctx context.Context, tenant domain.Tenant) (bool, error)
 	UpdateTenant(ctx context.Context, tenant domain.Tenant) (domain.Tenant, error)
 }
 
-// TenantService 管理租户和租户的飞书登录配置，并为登录流程解析飞书应用凭证。App Secret 加密落库，返回给调用方前清空。
+// TenantService 管理租户与可选的飞书身份源配置。App Secret 加密落库，返回给调用方前清空。
 type TenantService struct {
 	store   TenantStore
 	secrets SecretBox
-
-	// setupToken 是首次初始化令牌，只在启动时租户表为空时生成，保存在进程内存里，用过一次即清空。
-	setupMu    sync.Mutex
-	setupToken string
 }
 
 func NewTenantService(store TenantStore, secrets SecretBox) *TenantService {
@@ -62,20 +53,40 @@ func (s *TenantService) ListActiveTenants(ctx context.Context) ([]domain.Tenant,
 	return active, nil
 }
 
+// ListLoginTenants 只返回启用且至少配置了一种身份源的租户。
+func (s *TenantService) ListLoginTenants(ctx context.Context) ([]domain.LoginTenant, error) {
+	tenants, err := s.ListActiveTenants(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]domain.LoginTenant, 0, len(tenants))
+	for _, tenant := range tenants {
+		if len(tenant.AuthProviders) == 0 {
+			continue
+		}
+		result = append(result, domain.LoginTenant{ID: tenant.ID, Name: tenant.Name, AuthProviders: tenant.AuthProviders})
+	}
+	return result, nil
+}
+
 func (s *TenantService) CreateTenant(ctx context.Context, input domain.TenantInput) (domain.Tenant, error) {
 	input = normalizeTenantInput(input)
-	if !domain.IsValidTenantID(input.ID) || !domain.IsValidFeishuAppID(input.FeishuAppID) {
+	if !domain.IsValidTenantID(input.ID) || !validOptionalFeishuApp(input.FeishuAppID, input.FeishuAppSecret, true) {
 		return domain.Tenant{}, domain.ErrInvalidTenantInput
 	}
 	if input.Status == "" {
 		input.Status = domain.TenantStatusActive
 	}
-	if err := validateTenantFields(input, true); err != nil {
+	if err := validateTenantFields(input, false); err != nil {
 		return domain.Tenant{}, err
 	}
-	ciphertext, err := s.encrypt(input.FeishuAppSecret)
-	if err != nil {
-		return domain.Tenant{}, err
+	ciphertext := ""
+	var err error
+	if input.FeishuAppID != "" {
+		ciphertext, err = s.encrypt(input.FeishuAppSecret)
+		if err != nil {
+			return domain.Tenant{}, err
+		}
 	}
 	created, err := s.store.CreateTenant(ctx, domain.Tenant{
 		ID:              input.ID,
@@ -101,7 +112,10 @@ func (s *TenantService) UpdateTenant(ctx context.Context, id string, input domai
 	if err != nil {
 		return domain.Tenant{}, err
 	}
-	if input.FeishuAppID != "" && input.FeishuAppID != existing.FeishuAppID {
+	if existing.FeishuAppID != "" && input.FeishuAppID != "" && input.FeishuAppID != existing.FeishuAppID {
+		return domain.Tenant{}, domain.ErrInvalidTenantInput
+	}
+	if existing.FeishuAppID == "" && !validOptionalFeishuApp(input.FeishuAppID, input.FeishuAppSecret, true) {
 		return domain.Tenant{}, domain.ErrInvalidTenantInput
 	}
 	if err := validateTenantFields(input, false); err != nil {
@@ -116,6 +130,7 @@ func (s *TenantService) UpdateTenant(ctx context.Context, id string, input domai
 	updated, err := s.store.UpdateTenant(ctx, domain.Tenant{
 		ID:              input.ID,
 		Name:            input.Name,
+		FeishuAppID:     firstNonEmptyTenantValue(existing.FeishuAppID, input.FeishuAppID),
 		FeishuAppSecret: ciphertext,
 		Status:          input.Status,
 		SortOrder:       input.SortOrder,
@@ -135,11 +150,17 @@ func (s *TenantService) ResolveLoginTenant(ctx context.Context, id string) (doma
 		if err != nil {
 			return domain.Tenant{}, domain.FeishuApp{}, err
 		}
-		switch len(active) {
+		configured := active[:0]
+		for _, tenant := range active {
+			if tenant.FeishuAppID != "" {
+				configured = append(configured, tenant)
+			}
+		}
+		switch len(configured) {
 		case 0:
 			return domain.Tenant{}, domain.FeishuApp{}, domain.ErrFeishuAuthNotConfigured
 		case 1:
-			id = active[0].ID
+			id = configured[0].ID
 		default:
 			return domain.Tenant{}, domain.FeishuApp{}, domain.ErrTenantRequired
 		}
@@ -156,6 +177,9 @@ func (s *TenantService) ResolveApp(ctx context.Context, id string) (domain.Tenan
 	if tenant.Status != domain.TenantStatusActive {
 		return domain.Tenant{}, domain.FeishuApp{}, domain.ErrTenantNotFound
 	}
+	if tenant.FeishuAppID == "" || tenant.FeishuAppSecret == "" {
+		return domain.Tenant{}, domain.FeishuApp{}, domain.ErrFeishuAuthNotConfigured
+	}
 	if s.secrets == nil {
 		return domain.Tenant{}, domain.FeishuApp{}, domain.ErrFeishuAuthNotConfigured
 	}
@@ -165,77 +189,6 @@ func (s *TenantService) ResolveApp(ctx context.Context, id string) (domain.Tenan
 	}
 	tenant.FeishuAppSecret = ""
 	return tenant, domain.FeishuApp{AppID: tenant.FeishuAppID, AppSecret: secret}, nil
-}
-
-// PrepareSetup 在租户表为空时生成首次初始化令牌并返回，由调用方打到启动日志里；已有租户时返回空字符串。
-// 令牌只在当前进程内有效，所以首次部署只能运行一个实例。
-func (s *TenantService) PrepareSetup(ctx context.Context) (string, error) {
-	required, err := s.SetupRequired(ctx)
-	if err != nil || !required {
-		return "", err
-	}
-	var value [32]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return "", fmt.Errorf("generate setup token: %w", err)
-	}
-	token := base64.RawURLEncoding.EncodeToString(value[:])
-	s.setupMu.Lock()
-	s.setupToken = token
-	s.setupMu.Unlock()
-	return token, nil
-}
-
-// SetupRequired 表示平台还没有任何租户，需要首次初始化。
-func (s *TenantService) SetupRequired(ctx context.Context) (bool, error) {
-	tenants, err := s.store.ListTenants(ctx)
-	if err != nil {
-		return false, err
-	}
-	return len(tenants) == 0, nil
-}
-
-// SetupFirstTenant 用初始化令牌创建平台的第一个租户。之后第一个登录的用户会成为 SuperAdmin。
-// 已有租户时返回 ErrPlatformSetupCompleted；令牌不对时返回 ErrInvalidSetupToken。
-func (s *TenantService) SetupFirstTenant(ctx context.Context, token string, input domain.TenantInput) (domain.Tenant, error) {
-	s.setupMu.Lock()
-	defer s.setupMu.Unlock()
-	if s.setupToken == "" {
-		return domain.Tenant{}, domain.ErrPlatformSetupCompleted
-	}
-	if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(token)), []byte(s.setupToken)) != 1 {
-		return domain.Tenant{}, domain.ErrInvalidSetupToken
-	}
-
-	input = normalizeTenantInput(input)
-	input.Status = domain.TenantStatusActive
-	input.SortOrder = 0
-	if !domain.IsValidTenantID(input.ID) || !domain.IsValidFeishuAppID(input.FeishuAppID) {
-		return domain.Tenant{}, domain.ErrInvalidTenantInput
-	}
-	if err := validateTenantFields(input, true); err != nil {
-		return domain.Tenant{}, err
-	}
-	ciphertext, err := s.encrypt(input.FeishuAppSecret)
-	if err != nil {
-		return domain.Tenant{}, err
-	}
-	tenant := domain.Tenant{
-		ID:              input.ID,
-		Name:            input.Name,
-		FeishuAppID:     input.FeishuAppID,
-		FeishuAppSecret: ciphertext,
-		Status:          input.Status,
-	}
-	created, err := s.store.CreateFirstTenant(ctx, tenant)
-	if err != nil {
-		return domain.Tenant{}, err
-	}
-	s.setupToken = ""
-	if !created {
-		return domain.Tenant{}, domain.ErrPlatformSetupCompleted
-	}
-	tenant.FeishuAppSecret = ""
-	return tenant, nil
 }
 
 func (s *TenantService) encrypt(plaintext string) (string, error) {
@@ -272,4 +225,20 @@ func validateTenantFields(input domain.TenantInput, secretRequired bool) error {
 		return domain.ErrInvalidTenantInput
 	}
 	return nil
+}
+
+func validOptionalFeishuApp(appID string, appSecret string, secretRequired bool) bool {
+	if appID == "" {
+		return appSecret == ""
+	}
+	return domain.IsValidFeishuAppID(appID) && (!secretRequired || appSecret != "")
+}
+
+func firstNonEmptyTenantValue(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }

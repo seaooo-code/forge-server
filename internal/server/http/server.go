@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"forge-server/internal/config"
@@ -39,9 +40,12 @@ type Dependencies struct {
 	CodeSourceService          CodeSourceService
 	WebhookService             WebhookService
 	EnvironmentService         EnvironmentService
+	AuthService                ConsoleAuthService
+	LocalAuthService           LocalAuthService
 	FeishuAuthService          FeishuAuthService
 	FeishuContactService       FeishuContactService
 	TenantService              TenantService
+	SetupService               SetupService
 	ModuleService              ModuleService
 	ReleaseService             ReleaseService
 	ReleaseChannelService      ReleaseChannelService
@@ -195,21 +199,31 @@ type ModuleService interface {
 	UpdateModule(ctx context.Context, id string, input domain.ModuleInput) (domain.Module, error)
 }
 
-type FeishuAuthService interface {
-	AuthorizationURL(ctx context.Context, tenantID string, redirectURI string, state string) (string, string, error)
-	CompleteAuthorization(ctx context.Context, tenantID string, redirectURI string, code string) (domain.ConsoleSession, error)
+type ConsoleAuthService interface {
 	GetSession(ctx context.Context, sessionToken string) (domain.ConsoleSession, error)
 	SwitchTenant(ctx context.Context, sessionToken string, tenantID string) (domain.ConsoleSession, error)
 	Logout(ctx context.Context, sessionToken string) error
 }
 
+type LocalAuthService interface {
+	Login(ctx context.Context, tenantID string, username string, password string) (domain.ConsoleSession, error)
+}
+
+type FeishuAuthService interface {
+	AuthorizationURL(ctx context.Context, tenantID string, redirectURI string, state string) (string, string, error)
+	CompleteAuthorization(ctx context.Context, tenantID string, redirectURI string, code string) (domain.ConsoleSession, error)
+}
+
 type TenantService interface {
 	CreateTenant(ctx context.Context, input domain.TenantInput) (domain.Tenant, error)
-	ListActiveTenants(ctx context.Context) ([]domain.Tenant, error)
+	ListLoginTenants(ctx context.Context) ([]domain.LoginTenant, error)
 	ListTenants(ctx context.Context) ([]domain.Tenant, error)
-	SetupFirstTenant(ctx context.Context, token string, input domain.TenantInput) (domain.Tenant, error)
-	SetupRequired(ctx context.Context) (bool, error)
 	UpdateTenant(ctx context.Context, id string, input domain.TenantInput) (domain.Tenant, error)
+}
+
+type SetupService interface {
+	Initialize(ctx context.Context, token string, input domain.PlatformSetupInput) (domain.Tenant, error)
+	SetupRequired(ctx context.Context) (bool, error)
 }
 
 type FeishuContactService interface {
@@ -246,6 +260,14 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 	e.Use(middleware.Logger())
 	e.Use(swallowWrittenResponseErrors)
 
+	authService := deps.AuthService
+	if authService == nil {
+		// 兼容已有 HTTP handler 测试里的组合 fake；生产装配始终显式提供 AuthService。
+		if legacy, ok := deps.FeishuAuthService.(ConsoleAuthService); ok {
+			authService = legacy
+		}
+	}
+
 	registerHealthRoutes(e, deps)
 	registerMetricsRoutes(e, cfg.HTTP.MetricsToken, deps.BuildQueueService)
 	registerOpenAPIRoutes(e)
@@ -258,15 +280,15 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 			"status": "ok",
 		})
 	})
-	registerFeishuAuthRoutes(api, deps.FeishuAuthService, deps.TenantService, deps.AuditService)
-	registerSetupRoutes(api, deps.TenantService)
-	registerArtifactRoutes(api, deps.ArtifactService, deps.ArtifactAccessTokenService, deps.FeishuAuthService)
+	registerAuthRoutes(api, authService, deps.LocalAuthService, deps.FeishuAuthService, deps.TenantService, deps.AuditService, cfg.Auth.CookieSecure)
+	registerSetupRoutes(api, deps.SetupService)
+	registerArtifactRoutes(api, deps.ArtifactService, deps.ArtifactAccessTokenService, authService, cfg.Auth.CookieSecure)
 	registerLaunchReportRoutes(api, deps.ReleaseHealthService, deps.ArtifactAccessTokenService)
 	registerWebhookRoutes(api, deps.WebhookService)
 
 	protectedAPI := api.Group("")
-	if deps.FeishuAuthService != nil {
-		protectedAPI.Use(requireConsoleSession(deps.FeishuAuthService))
+	if authService != nil {
+		protectedAPI.Use(requireConsoleSession(authService, cfg.Auth.CookieSecure))
 	}
 	// 必须在注册路由之前挂上：Echo 的分组中间件只作用于之后注册的路由。
 	protectedAPI.Use(auditWrites(deps.AuditService))
@@ -276,7 +298,7 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 	registerBuildRoutes(protectedAPI, deps.BuildService, deps.AuthorizationService)
 	registerBuildLogRoutes(protectedAPI, deps.BuildLogService)
 	registerBuildAdapterRoutes(protectedAPI, deps.BuildAdapterService, deps.AuthorizationService)
-	registerCodeSourceRoutes(protectedAPI, api, deps.CodeSourceService, deps.FeishuAuthService, deps.AuthorizationService, cfg.GitHub.InstallRedirectURL)
+	registerCodeSourceRoutes(protectedAPI, api, deps.CodeSourceService, authService, deps.AuthorizationService, cfg.GitHub.InstallRedirectURL, cfg.Auth.CookieSecure)
 	registerDashboardRoutes(protectedAPI, deps.DashboardService)
 	registerEnvironmentRoutes(protectedAPI, deps.EnvironmentService, deps.AuthorizationService)
 	registerTenantRoutes(protectedAPI, deps.TenantService, deps.AuthorizationService)
@@ -337,8 +359,8 @@ func emitHTTPExchangeLog(logger otellog.Logger, c echo.Context, requestBody []by
 			otellog.String("route", c.Path()),
 			otellog.String("remoteAddr", request.RemoteAddr),
 			otellog.Map("query",
-				otellog.String("raw", c.QueryString()),
-				otellog.KeyValue{Key: "params", Value: queryLogValue(c.QueryParams())},
+				otellog.String("raw", redactedQuery(c.QueryParams()).Encode()),
+				otellog.KeyValue{Key: "params", Value: queryLogValue(redactedQuery(c.QueryParams()))},
 			),
 			otellog.KeyValue{Key: "headers", Value: headerLogValue(request.Header)},
 			otellog.KeyValue{Key: "body", Value: bodyLogValue(requestBody)},
@@ -385,6 +407,10 @@ func anyLogValue(value any) otellog.Value {
 	case map[string]any:
 		items := make([]otellog.KeyValue, 0, len(typed))
 		for key, value := range typed {
+			if sensitiveLogKey(key) {
+				items = append(items, otellog.String(key, "[REDACTED]"))
+				continue
+			}
 			items = append(items, otellog.KeyValue{Key: key, Value: anyLogValue(value)})
 		}
 		return otellog.MapValue(items...)
@@ -422,9 +448,53 @@ func headerLogValue(header http.Header) otellog.Value {
 
 	items := make([]otellog.KeyValue, 0, len(header))
 	for key, values := range header {
+		if sensitiveHeaderKey(key) {
+			values = []string{"[REDACTED]"}
+		}
 		items = append(items, otellog.KeyValue{Key: key, Value: stringSliceLogValue(values)})
 	}
 	return otellog.MapValue(items...)
+}
+
+func redactedQuery(query url.Values) url.Values {
+	result := make(url.Values, len(query))
+	for key, values := range query {
+		if sensitiveQueryKey(key) {
+			result[key] = []string{"[REDACTED]"}
+			continue
+		}
+		result[key] = append([]string(nil), values...)
+	}
+	return result
+}
+
+func sensitiveLogKey(key string) bool {
+	normalized := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(key))
+	for _, fragment := range []string{"password", "secret", "token", "credential", "privatekey", "webhook"} {
+		if strings.Contains(normalized, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
+func sensitiveHeaderKey(key string) bool {
+	normalized := strings.ToLower(key)
+	for _, fragment := range []string{"authorization", "cookie", "token", "secret", "signature"} {
+		if strings.Contains(normalized, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
+func sensitiveQueryKey(key string) bool {
+	switch strings.ToLower(key) {
+	case "code", "state", "token", "secret", "password", "signature":
+		return true
+	default:
+		return sensitiveLogKey(key)
+	}
 }
 
 func queryLogValue(query url.Values) otellog.Value {

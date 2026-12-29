@@ -11,7 +11,7 @@ import (
 
 func TestSetupFirstTenantFlow(t *testing.T) {
 	tenants := &fakeTenantService{setupRequired: true, setupToken: "setup-token"}
-	e := New(config.Config{}, Dependencies{TenantService: tenants})
+	e := New(config.Config{}, Dependencies{SetupService: tenants})
 
 	status := httptest.NewRecorder()
 	e.ServeHTTP(status, httptest.NewRequest(http.MethodGet, "/api/v1/setup/status", nil))
@@ -26,14 +26,14 @@ func TestSetupFirstTenantFlow(t *testing.T) {
 		e.ServeHTTP(rec, req)
 		return rec
 	}
-	if rec := post(`{"token":"wrong","id":"xiaomi","name":"小米","feishuAppId":"cli_aaaaaaaaaaaa","feishuAppSecret":"s"}`); rec.Code != http.StatusForbidden {
+	if rec := post(`{"token":"wrong","id":"xiaomi","name":"小米","adminUsername":"admin","adminName":"管理员","adminPassword":"password-long-enough"}`); rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for wrong token, got %d", rec.Code)
 	}
-	rec := post(`{"token":"setup-token","id":"xiaomi","name":"小米","feishuAppId":"cli_aaaaaaaaaaaa","feishuAppSecret":"s"}`)
+	rec := post(`{"token":"setup-token","id":"xiaomi","name":"小米","adminUsername":"admin","adminName":"管理员","adminPassword":"password-long-enough"}`)
 	if rec.Code != http.StatusCreated || strings.Contains(rec.Body.String(), `"s"`) {
 		t.Fatalf("expected 201 without secret, got %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := post(`{"token":"setup-token","id":"other","name":"其他","feishuAppId":"cli_bbbbbbbbbbbb","feishuAppSecret":"s"}`); rec.Code != http.StatusConflict {
+	if rec := post(`{"token":"setup-token","id":"other","name":"其他","adminUsername":"admin","adminName":"管理员","adminPassword":"password-long-enough"}`); rec.Code != http.StatusConflict {
 		t.Fatalf("expected 409 after setup, got %d", rec.Code)
 	}
 }

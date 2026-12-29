@@ -11,10 +11,9 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// 平台首次初始化：租户表为空时，持有启动日志里初始化令牌的人可以创建第一个租户。
-// 接口不需要登录；创建成功后永久关闭（返回 409）。
+// 平台首次初始化：租户表为空时，持有启动日志里初始化令牌的人可以创建首个租户与本地管理员。
 type setupHandler struct {
-	tenants TenantService
+	service SetupService
 }
 
 type setupStatusResponse struct {
@@ -22,15 +21,17 @@ type setupStatusResponse struct {
 }
 
 type setupTenantRequest struct {
-	Token           string `json:"token"`
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	FeishuAppID     string `json:"feishuAppId"`
-	FeishuAppSecret string `json:"feishuAppSecret"`
+	Token         string `json:"token"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	AdminUsername string `json:"adminUsername"`
+	AdminName     string `json:"adminName"`
+	AdminEmail    string `json:"adminEmail"`
+	AdminPassword string `json:"adminPassword"`
 }
 
-func registerSetupRoutes(group *echo.Group, tenants TenantService) {
-	handler := setupHandler{tenants: tenants}
+func registerSetupRoutes(group *echo.Group, service SetupService) {
+	handler := setupHandler{service: service}
 	// 令牌有 256 位随机性，限流只是额外防护：每个来源 IP 每秒 1 次，突发 5 次。
 	limiter := middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
 		Rate:  rate.Limit(1),
@@ -42,10 +43,10 @@ func registerSetupRoutes(group *echo.Group, tenants TenantService) {
 }
 
 func (h setupHandler) status(c echo.Context) error {
-	if h.tenants == nil {
+	if h.service == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "setup unavailable"})
 	}
-	required, err := h.tenants.SetupRequired(c.Request().Context())
+	required, err := h.service.SetupRequired(c.Request().Context())
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 	}
@@ -53,18 +54,16 @@ func (h setupHandler) status(c echo.Context) error {
 }
 
 func (h setupHandler) createFirstTenant(c echo.Context) error {
-	if h.tenants == nil {
+	if h.service == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "setup unavailable"})
 	}
 	var request setupTenantRequest
 	if err := c.Bind(&request); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid tenant request"})
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid setup request"})
 	}
-	tenant, err := h.tenants.SetupFirstTenant(c.Request().Context(), request.Token, domain.TenantInput{
-		ID:              request.ID,
-		Name:            request.Name,
-		FeishuAppID:     request.FeishuAppID,
-		FeishuAppSecret: request.FeishuAppSecret,
+	tenant, err := h.service.Initialize(c.Request().Context(), request.Token, domain.PlatformSetupInput{
+		TenantID: request.ID, TenantName: request.Name, AdminUsername: request.AdminUsername,
+		AdminName: request.AdminName, AdminEmail: request.AdminEmail, AdminPassword: request.AdminPassword,
 	})
 	if err != nil {
 		switch {
@@ -73,7 +72,10 @@ func (h setupHandler) createFirstTenant(c echo.Context) error {
 		case errors.Is(err, domain.ErrInvalidSetupToken):
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "invalid setup token"})
 		}
-		return tenantErrorResponse(c, err)
+		if errors.Is(err, domain.ErrInvalidTenantInput) {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid setup request"})
+		}
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 	}
 	return c.JSON(http.StatusCreated, tenantDetailResponse{Tenant: newTenantResponse(tenant)})
 }

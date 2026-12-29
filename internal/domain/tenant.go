@@ -56,8 +56,16 @@ type Tenant struct {
 	SortOrder       int
 	FeishuAppID     string
 	FeishuAppSecret string
+	AuthProviders   []IdentityProvider
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+// LoginTenant 是登录页需要的租户与可用身份源，不包含任何身份源凭据。
+type LoginTenant struct {
+	ID            string
+	Name          string
+	AuthProviders []IdentityProvider
 }
 
 // TenantSummary 是会话里展示租户时使用的字段。

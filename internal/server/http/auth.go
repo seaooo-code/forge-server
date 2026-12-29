@@ -34,14 +34,14 @@ func swallowWrittenResponseErrors(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-func requireConsoleSession(service FeishuAuthService) echo.MiddlewareFunc {
+func requireConsoleSession(service ConsoleAuthService, cookieSecure bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			if service == nil {
-				return writeErrorResponse(c, http.StatusServiceUnavailable, "feishu auth unavailable")
+				return writeErrorResponse(c, http.StatusServiceUnavailable, "auth unavailable")
 			}
 
-			session, err := resolveConsoleSession(c, service)
+			session, err := resolveConsoleSession(c, service, cookieSecure)
 			if err != nil {
 				return err
 			}
@@ -86,7 +86,7 @@ func requireArtifactToken(tokenService ArtifactAccessTokenService) echo.Middlewa
 	}
 }
 
-func requireArtifactAccess(service FeishuAuthService, tokenService ArtifactAccessTokenService) echo.MiddlewareFunc {
+func requireArtifactAccess(service ConsoleAuthService, tokenService ArtifactAccessTokenService, cookieSecure bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			if token := bearerToken(c.Request().Header.Get(echo.HeaderAuthorization)); token != "" {
@@ -100,7 +100,7 @@ func requireArtifactAccess(service FeishuAuthService, tokenService ArtifactAcces
 				}
 			}
 			if service != nil {
-				session, err := resolveConsoleSession(c, service)
+				session, err := resolveConsoleSession(c, service, cookieSecure)
 				if err != nil {
 					return err
 				}
@@ -112,17 +112,17 @@ func requireArtifactAccess(service FeishuAuthService, tokenService ArtifactAcces
 	}
 }
 
-func resolveConsoleSession(c echo.Context, service FeishuAuthService) (domain.ConsoleSession, error) {
-	sessionToken, ok := feishuSessionToken(c)
+func resolveConsoleSession(c echo.Context, service ConsoleAuthService, cookieSecure bool) (domain.ConsoleSession, error) {
+	sessionToken, ok := consoleSessionToken(c)
 	if !ok {
 		return domain.ConsoleSession{}, writeErrorResponse(c, http.StatusUnauthorized, "unauthorized")
 	}
 
 	session, err := service.GetSession(c.Request().Context(), sessionToken)
 	if err != nil {
-		return domain.ConsoleSession{}, consoleSessionErrorResponse(c, err)
+		return domain.ConsoleSession{}, consoleSessionErrorResponse(c, err, cookieSecure)
 	}
-	setFeishuSessionCookie(c, session)
+	setConsoleSessionCookie(c, session, cookieSecure)
 	return session, nil
 }
 
@@ -151,15 +151,12 @@ func authorizeCurrentUser(c echo.Context, service AuthorizationService, action d
 	return nil
 }
 
-func consoleSessionErrorResponse(c echo.Context, err error) error {
+func consoleSessionErrorResponse(c echo.Context, err error, cookieSecure bool) error {
 	if errors.Is(err, domain.ErrSessionNotFound) ||
 		errors.Is(err, domain.ErrSessionExpired) ||
 		errors.Is(err, domain.ErrFeishuAuthorization) {
-		clearFeishuSessionCookie(c)
+		clearConsoleSessionCookie(c, cookieSecure)
 		return writeErrorResponse(c, http.StatusUnauthorized, "unauthorized")
-	}
-	if errors.Is(err, domain.ErrFeishuAuthNotConfigured) {
-		return writeErrorResponse(c, http.StatusServiceUnavailable, "feishu auth not configured")
 	}
 	return writeErrorResponse(c, http.StatusInternalServerError, "internal server error")
 }

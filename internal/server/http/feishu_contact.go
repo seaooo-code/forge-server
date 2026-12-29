@@ -163,7 +163,6 @@ func feishuContactErrorResponse(c echo.Context, err error) error {
 		// SuperAdmin 进入其他租户时不能用自己的飞书 token 搜索对方通讯录。
 		return c.JSON(http.StatusForbidden, map[string]string{"error": "feishu contact only available in home tenant"})
 	case errors.Is(err, domain.ErrSessionExpired):
-		clearFeishuSessionCookie(c)
 		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 	case errors.Is(err, domain.ErrFeishuAuthNotConfigured):
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "feishu auth not configured"})

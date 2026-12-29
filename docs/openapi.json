@@ -3792,11 +3792,63 @@
         ],
         "type": "object"
       },
+      "LocalLoginRequest": {
+        "properties": {
+          "password": {
+            "description": "Local password.",
+            "type": "string"
+          },
+          "tenantId": {
+            "description": "Tenant id selected on the login page.",
+            "type": "string"
+          },
+          "username": {
+            "description": "Local username; matching is case-insensitive.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenantId",
+          "username",
+          "password"
+        ],
+        "type": "object"
+      },
+      "LoginTenant": {
+        "properties": {
+          "authProviders": {
+            "description": "Available identity providers.",
+            "items": {
+              "description": "Identity provider.",
+              "enum": [
+                "local",
+                "feishu"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "Tenant id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Tenant display name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "authProviders"
+        ],
+        "type": "object"
+      },
       "LoginTenantsResponse": {
         "properties": {
           "tenants": {
             "items": {
-              "$ref": "#/components/schemas/TenantSummary"
+              "$ref": "#/components/schemas/LoginTenant"
             },
             "type": "array"
           }
@@ -6089,7 +6141,7 @@
       "SessionToken": {
         "properties": {
           "expiresIn": {
-            "description": "Login provider access token lifetime in seconds.",
+            "description": "Authentication session lifetime in seconds.",
             "format": "int32",
             "type": "integer"
           },
@@ -6132,12 +6184,20 @@
       },
       "SetupTenantRequest": {
         "properties": {
-          "feishuAppId": {
-            "description": "Feishu app id (cli_...).",
+          "adminEmail": {
+            "description": "Optional local administrator email.",
             "type": "string"
           },
-          "feishuAppSecret": {
-            "description": "Feishu app secret, stored encrypted.",
+          "adminName": {
+            "description": "Local administrator display name.",
+            "type": "string"
+          },
+          "adminPassword": {
+            "description": "Local administrator password, 12-128 characters.",
+            "type": "string"
+          },
+          "adminUsername": {
+            "description": "Local administrator username: 3-64 lowercase letters, digits, dot, underscore or dash.",
             "type": "string"
           },
           "id": {
@@ -6157,8 +6217,9 @@
           "token",
           "id",
           "name",
-          "feishuAppId",
-          "feishuAppSecret"
+          "adminUsername",
+          "adminName",
+          "adminPassword"
         ],
         "type": "object"
       },
@@ -6586,13 +6647,25 @@
       },
       "Tenant": {
         "properties": {
+          "authProviders": {
+            "description": "Configured identity providers.",
+            "items": {
+              "description": "Identity provider.",
+              "enum": [
+                "local",
+                "feishu"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "createdAt": {
             "description": "Creation time.",
             "format": "date-time",
             "type": "string"
           },
           "feishuAppId": {
-            "description": "Feishu app id (cli_...) used to log in. Cannot be changed after creation.",
+            "description": "Optional Feishu app id (cli_...). Once configured, it cannot be changed.",
             "type": "string"
           },
           "id": {
@@ -6626,6 +6699,7 @@
           "id",
           "name",
           "feishuAppId",
+          "authProviders",
           "status",
           "sortOrder",
           "createdAt",
@@ -6636,11 +6710,11 @@
       "TenantCreateRequest": {
         "properties": {
           "feishuAppId": {
-            "description": "Feishu app id. Only used on create; must be omitted or unchanged on update.",
+            "description": "Optional Feishu app id. Required together with feishuAppSecret when first configuring the adapter; cannot be changed later.",
             "type": "string"
           },
           "feishuAppSecret": {
-            "description": "Feishu app secret, stored encrypted. Empty on update keeps the stored secret.",
+            "description": "Optional Feishu app secret, stored encrypted. Empty on update keeps the stored secret.",
             "type": "string"
           },
           "id": {
@@ -6668,9 +6742,7 @@
         "required": [
           "name",
           "status",
-          "id",
-          "feishuAppId",
-          "feishuAppSecret"
+          "id"
         ],
         "type": "object"
       },
@@ -6705,11 +6777,11 @@
       "TenantUpdateRequest": {
         "properties": {
           "feishuAppId": {
-            "description": "Feishu app id. Only used on create; must be omitted or unchanged on update.",
+            "description": "Optional Feishu app id. Required together with feishuAppSecret when first configuring the adapter; cannot be changed later.",
             "type": "string"
           },
           "feishuAppSecret": {
-            "description": "Feishu app secret, stored encrypted. Empty on update keeps the stored secret.",
+            "description": "Optional Feishu app secret, stored encrypted. Empty on update keeps the stored secret.",
             "type": "string"
           },
           "id": {
@@ -10603,6 +10675,78 @@
         ]
       }
     },
+    "/api/v1/auth/local/login": {
+      "post": {
+        "operationId": "loginLocalUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalLoginRequest"
+              }
+            }
+          },
+          "description": "Local account credentials.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            },
+            "description": "Local user authenticated."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Username or password is invalid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many login attempts."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local authentication is unavailable."
+          }
+        },
+        "summary": "Log in with a local account",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "operationId": "logoutAuthSession",
@@ -10628,7 +10772,7 @@
                 }
               }
             },
-            "description": "Feishu auth is unavailable."
+            "description": "Authentication is unavailable."
           }
         },
         "summary": "Logout current auth session",
@@ -10670,29 +10814,9 @@
               }
             },
             "description": "Server error."
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Feishu token refresh failed."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Feishu auth is not configured."
           }
         },
-        "summary": "Get current auth session and refresh token when needed",
+        "summary": "Get the current authentication session",
         "tags": [
           "Auth"
         ]
@@ -10792,7 +10916,7 @@
                 }
               }
             },
-            "description": "Active tenants, without app credentials."
+            "description": "Active tenants and their available identity providers, without credentials."
           },
           "500": {
             "content": {
@@ -10812,7 +10936,7 @@
                 }
               }
             },
-            "description": "Feishu auth is unavailable."
+            "description": "Authentication is unavailable."
           }
         },
         "summary": "List tenants selectable on the login page",
@@ -16767,7 +16891,7 @@
             "description": "Server error."
           }
         },
-        "summary": "Whether the platform still needs its first tenant",
+        "summary": "Whether the platform still needs its local administrator",
         "tags": [
           "Auth"
         ]
@@ -16784,7 +16908,7 @@
               }
             }
           },
-          "description": "First tenant payload with setup token.",
+          "description": "First tenant and local administrator with setup token.",
           "required": true
         },
         "responses": {
@@ -16796,7 +16920,7 @@
                 }
               }
             },
-            "description": "First tenant created; the first user to log in becomes SuperAdmin and the tenant's TenantAdmin."
+            "description": "First tenant and local SuperAdmin created."
           },
           "400": {
             "content": {
@@ -16806,7 +16930,7 @@
                 }
               }
             },
-            "description": "Invalid tenant request."
+            "description": "Invalid setup request."
           },
           "403": {
             "content": {
@@ -16849,7 +16973,7 @@
             "description": "Server error."
           }
         },
-        "summary": "Create the first tenant with the setup token from the server log",
+        "summary": "Create the first tenant and local administrator",
         "tags": [
           "Auth"
         ]
@@ -17318,7 +17442,7 @@
                 }
               }
             },
-            "description": "Tenant created. The first user to log in becomes its TenantAdmin."
+            "description": "Tenant created."
           },
           "400": {
             "content": {
@@ -17361,7 +17485,7 @@
             "description": "Server error."
           }
         },
-        "summary": "Create tenant with its Feishu login app",
+        "summary": "Create tenant with an optional Feishu identity adapter",
         "tags": [
           "Tenants"
         ]

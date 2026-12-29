@@ -139,18 +139,20 @@ func (r *UserRepository) CreateSession(ctx context.Context, session domain.AuthS
 			user_id,
 			identity_id,
 			active_tenant_id,
+			expires_at,
 			provider_access_token,
 			provider_access_token_expires_at,
 			provider_refresh_token,
 			provider_refresh_token_expires_at,
 			provider_token_type,
 			provider_scope
-		) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`,
 		session.TokenHash,
 		session.UserID,
 		session.IdentityID,
 		session.ActiveTenantID,
+		session.ExpiresAt,
 		session.ProviderAccessToken,
 		session.ProviderAccessTokenExpiresAt,
 		session.ProviderRefreshToken,
@@ -181,6 +183,7 @@ func (r *UserRepository) FindSession(ctx context.Context, tokenHash string) (dom
 			s.user_id,
 			s.identity_id,
 			s.active_tenant_id,
+			s.expires_at,
 			s.provider_access_token,
 			s.provider_access_token_expires_at,
 			s.provider_refresh_token,
@@ -206,6 +209,7 @@ func (r *UserRepository) FindSession(ctx context.Context, tokenHash string) (dom
 		&session.UserID,
 		&session.IdentityID,
 		&session.ActiveTenantID,
+		&session.ExpiresAt,
 		&session.ProviderAccessToken,
 		&session.ProviderAccessTokenExpiresAt,
 		&session.ProviderRefreshToken,
@@ -251,16 +255,18 @@ func (r *UserRepository) UpdateSessionToken(ctx context.Context, session domain.
 	if _, err := r.pool.Exec(ctx, `
 		update auth_sessions
 		set
-			provider_access_token = $2,
-			provider_access_token_expires_at = $3,
-			provider_refresh_token = $4,
-			provider_refresh_token_expires_at = $5,
-			provider_token_type = $6,
-			provider_scope = $7,
+			expires_at = $2,
+			provider_access_token = $3,
+			provider_access_token_expires_at = $4,
+			provider_refresh_token = $5,
+			provider_refresh_token_expires_at = $6,
+			provider_token_type = $7,
+			provider_scope = $8,
 			updated_at = now()
 		where session_token_hash = $1
 	`,
 		session.TokenHash,
+		session.ExpiresAt,
 		session.ProviderAccessToken,
 		session.ProviderAccessTokenExpiresAt,
 		session.ProviderRefreshToken,
@@ -269,6 +275,51 @@ func (r *UserRepository) UpdateSessionToken(ctx context.Context, session domain.
 		session.ProviderScope,
 	); err != nil {
 		return fmt.Errorf("update auth session token: %w", err)
+	}
+	return nil
+}
+
+// FindLocalCredential 按租户和规范化用户名读取本地身份。不存在、租户停用或凭据缺失都返回统一错误。
+func (r *UserRepository) FindLocalCredential(ctx context.Context, tenantID string, username string) (domain.Tenant, domain.User, domain.UserIdentity, string, error) {
+	var tenant domain.Tenant
+	var user domain.User
+	var identity domain.UserIdentity
+	var passwordHash string
+	var profile []byte
+	err := r.pool.QueryRow(ctx, `
+		select
+			t.id, t.name, t.status,
+			u.id, u.tenant_id, u.name, u.email, u.avatar_url, u.created_at, u.updated_at,
+			i.id, i.user_id, i.provider, i.issuer, i.subject, i.profile,
+			c.password_hash
+		from user_identities i
+		join users u on u.id = i.user_id
+		join tenants t on t.id = u.tenant_id
+		join local_credentials c on c.identity_id = i.id
+		where t.id = $1 and t.status = 'active'
+			and i.provider = 'local' and i.issuer = $1 and i.subject = $2
+	`, tenantID, username).Scan(
+		&tenant.ID, &tenant.Name, &tenant.Status,
+		&user.ID, &user.TenantID, &user.Name, &user.Email, &user.AvatarURL, &user.CreatedAt, &user.UpdatedAt,
+		&identity.ID, &identity.UserID, &identity.Provider, &identity.Issuer, &identity.Subject, &profile,
+		&passwordHash,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Tenant{}, domain.User{}, domain.UserIdentity{}, "", domain.ErrInvalidCredentials
+	}
+	if err != nil {
+		return domain.Tenant{}, domain.User{}, domain.UserIdentity{}, "", fmt.Errorf("find local credential: %w", err)
+	}
+	if err := json.Unmarshal(profile, &identity.Profile); err != nil {
+		return domain.Tenant{}, domain.User{}, domain.UserIdentity{}, "", fmt.Errorf("decode local identity profile: %w", err)
+	}
+	tenant.AuthProviders = []domain.IdentityProvider{domain.IdentityProviderLocal}
+	return tenant, user, identity, passwordHash, nil
+}
+
+func (r *UserRepository) RecordIdentityLogin(ctx context.Context, identityID string) error {
+	if _, err := r.pool.Exec(ctx, `update user_identities set last_login_at = now(), updated_at = now() where id = $1`, identityID); err != nil {
+		return fmt.Errorf("record identity login: %w", err)
 	}
 	return nil
 }

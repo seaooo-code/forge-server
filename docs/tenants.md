@@ -1,12 +1,12 @@
 # 租户隔离与用户身份
 
-状态：已实现（2026-11-26，迁移 `000012_tenants.sql`）。
+状态：已实现（2026-12-29，通用身份源第一期迁移 `000023_local_auth.sql`）。
 
 ## 1. 背景与原则
 
 租户之间完全隔离：存储、环境、应用、模块、构建、发布、提测单、代码源、构建适配器、GitHub App、制品访问令牌都归属一个租户，其他租户看不到、引用不了。
 
-用户主键与登录方式解耦：用户 ID 由 Forge 生成，飞书只是一种登录身份，为以后接入其他登录方式做准备。
+用户主键与登录方式解耦：用户 ID 由 Forge 生成，本地账号和飞书都是身份源 adapter。
 
 项目还在前期开发测试阶段，这次改造不做向后兼容：不保留旧接口地址、旧字段和旧角色名。迁移只负责把现有数据转换到新结构。
 
@@ -24,20 +24,21 @@
 ### 2.1 租户
 
 - `tenants(id, name, status, sort_order)`：`status` 为 `active` 或 `disabled`。停用租户后，该租户用户的会话立即失效，客户端拉包不受影响。
-- `tenant_feishu_apps(tenant_id, app_id, app_secret)`：租户的飞书登录配置，一个租户一个飞书自建应用，`app_id` 全平台唯一且创建后不能修改。`app_secret` 用 secretbox 加密。
+- `tenant_feishu_apps(tenant_id, app_id, app_secret)`：可选的飞书登录配置。没有记录表示该租户未启用飞书；`app_id` 全平台唯一且配置后不能修改，`app_secret` 用 secretbox 加密。
 - 原来的 `feishu_tenants` 表删除，数据拆到这两张表里。
 
 ### 2.2 用户与身份
 
 - `users(id, tenant_id, name, email, avatar_url)`：用户只属于一个租户，ID 格式 `user-<16 位十六进制>`。
-- `user_identities(id, user_id, provider, issuer, subject, profile)`：`(provider, issuer, subject)` 唯一。飞书身份的 `provider` 是 `feishu`，`issuer` 是飞书 App ID，`subject` 是 open_id，`profile` 存 union_id、飞书 user_id、英文名、工号等飞书资料。
+- `user_identities(id, user_id, provider, issuer, subject, profile)`：`(provider, issuer, subject)` 唯一。本地身份使用 `provider=local`、租户 ID 作为 issuer、规范化用户名作为 subject；飞书身份使用 App ID 作为 issuer、open_id 作为 subject。
+- `local_credentials(identity_id, password_hash)`：只保存 Argon2id 密码哈希，通过身份外键与用户关联。
 - 登录时按身份查用户，查不到就在租户下新建用户和身份。
 - 删除 `users` 上的 `feishu_*` 列、`department_ids` 列和 `feishu_users` 表。
 - 迁移时为现有用户重新生成 ID，并改写所有引用用户的外键列。
 
 ### 2.3 会话
 
-- `auth_sessions(session_token_hash, user_id, identity_id, active_tenant_id, ...)` 取代 `feishu_auth_sessions`。登录方式的 token（飞书 user access token 和 refresh token）存在会话上，用于通讯录搜索。
+- `auth_sessions(session_token_hash, user_id, identity_id, active_tenant_id, expires_at, ...)` 是通用控制台会话。本地会话只有固定过期时间；飞书 user access token 和 refresh token 作为 adapter 数据存在会话上，用于续期和通讯录搜索。
 - `active_tenant_id` 是会话当前所在的租户，登录时等于用户所属租户。
 - 迁移时删除所有现有会话，所有用户重新登录一次。
 
@@ -49,7 +50,7 @@
   - `SuperAdmin`：平台级。管理租户，可以进入任意租户，在任意租户内拥有全部权限。
   - `TenantAdmin`（原 `PlatformAdmin`）、`ReleaseAdmin`、`Auditor`：只在用户所属租户内生效。
 - 管理租户只有 SuperAdmin 能做。
-- 平台初始化时第一个登录的用户成为 `SuperAdmin`。之后每个租户里还没有 `TenantAdmin` 时，第一个登录的用户成为该租户的 `TenantAdmin`。
+- 平台初始化事务直接创建本地管理员与 `platform_admins` 授权，不再依赖“第一个登录者”。
 
 ### 2.5 归租户的根表
 
@@ -135,7 +136,7 @@ worker 领取构建、发布健康判定、拉包统计、构建日志清理都�
 ## 5. 控制台
 
 - 顶栏显示当前租户；SuperAdmin 可以切换，切换后清空查询缓存并回到首页。
-- 「飞书租户」页改为「租户」页，只有 SuperAdmin 能看到：新建租户时一起填飞书 App ID 和 App Secret。
+- 「租户」页只有 SuperAdmin 能看到。飞书 App ID 和 App Secret 是可选字段，两项都留空时不启用飞书身份源。
 - 选人组件：选中通讯录里的人时先调用 `POST /feishu/users` 换成 Forge 用户 ID。SuperAdmin 进入其他租户时只能搜本地用户。
 - 角色名 `PlatformAdmin` 改为 `TenantAdmin`。
 
@@ -144,4 +145,5 @@ worker 领取构建、发布健康判定、拉包统计、构建日志清理都�
 - 迁移：单租户和多租户两种数据各跑一次，核对用户、环境 ID 改写后外键完整，飞书身份齐全。
 - 隔离：两个租户各建一套存储、环境（同名 `prod`）、应用、模块。逐个接口验证列表看不到对方的数据、按 ID 访问返回 404、跨租户引用写入失败。
 - 客户端：两个租户的同名环境拉包互不影响；租户 A 的令牌访问租户 B 的应用被拒绝。
-- 角色：新租户第一个登录的用户成为 `TenantAdmin`；非 SuperAdmin 不能切换租户；SuperAdmin 切换后只看到目标租户的数据。
+- 身份源：本地管理员可登录；未配置飞书时登录页不显示飞书；同时配置时两种方式共用通用会话。
+- 角色：非 SuperAdmin 不能切换租户；SuperAdmin 切换后只看到目标租户的数据。

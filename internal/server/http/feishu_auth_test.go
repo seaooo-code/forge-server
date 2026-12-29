@@ -76,10 +76,10 @@ func TestFeishuAuthorizeRequiresTenantWhenSeveralActive(t *testing.T) {
 	}
 }
 
-func TestLoginTenantsListsActiveTenantsWithoutCredentials(t *testing.T) {
+func TestLoginTenantsListsAvailableProvidersWithoutCredentials(t *testing.T) {
 	e := New(config.Config{}, Dependencies{
 		TenantService: &fakeTenantService{active: []domain.Tenant{
-			{ID: "xiaomi", Name: "小米", FeishuAppID: "cli_aaaaaaaaaaaa", FeishuAppSecret: "secret", Status: domain.TenantStatusActive},
+			{ID: "xiaomi", Name: "小米", FeishuAppID: "cli_aaaaaaaaaaaa", FeishuAppSecret: "secret", Status: domain.TenantStatusActive, AuthProviders: []domain.IdentityProvider{domain.IdentityProviderFeishu}},
 		}},
 	})
 
@@ -90,8 +90,35 @@ func TestLoginTenantsListsActiveTenantsWithoutCredentials(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if body := rec.Body.String(); body != "{\"tenants\":[{\"id\":\"xiaomi\",\"name\":\"小米\"}]}\n" {
-		t.Fatalf("expected id and name only, got %s", body)
+	if body := rec.Body.String(); body != "{\"tenants\":[{\"id\":\"xiaomi\",\"name\":\"小米\",\"authProviders\":[\"feishu\"]}]}\n" {
+		t.Fatalf("expected provider metadata without credentials, got %s", body)
+	}
+}
+
+func TestLocalLoginCreatesConsoleSession(t *testing.T) {
+	local := &fakeLocalAuthService{result: domain.ConsoleSession{
+		SessionToken: "local-session", ExpiresAt: time.Now().Add(time.Hour), PlatformAdmin: true,
+		User:         domain.User{ID: "user-local", Name: "管理员"},
+		HomeTenant:   domain.TenantSummary{ID: "default", Name: "默认租户"},
+		ActiveTenant: domain.TenantSummary{ID: "default", Name: "默认租户"},
+		Grants:       domain.NewGrants(true, nil), Token: domain.SessionTokenMeta{ExpiresIn: 3600},
+	}}
+	e := New(config.Config{}, Dependencies{LocalAuthService: local})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/local/login", strings.NewReader(`{"tenantId":"default","username":"admin","password":"password-long-enough"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || local.tenantID != "default" || local.username != "admin" {
+		t.Fatalf("expected local login, got %d %s local=%+v", rec.Code, rec.Body.String(), local)
+	}
+	foundCookie := false
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == consoleSessionCookieName && cookie.Value == "local-session" {
+			foundCookie = true
+		}
+	}
+	if !foundCookie {
+		t.Fatal("expected console session cookie")
 	}
 }
 
@@ -103,11 +130,11 @@ func TestFeishuCallbackCompletesAuthorization(t *testing.T) {
 			HomeTenant:          domain.TenantSummary{ID: "xiaomi", Name: "小米"},
 			ActiveTenant:        domain.TenantSummary{ID: "xiaomi", Name: "小米"},
 			ProviderAccessToken: "secret-token",
-			ProviderToken: domain.FeishuToken{
-				RefreshToken: "secret-refresh-token",
-				ExpiresIn:    7200,
-				TokenType:    "Bearer",
-				Scope:        "offline_access",
+			Token: domain.SessionTokenMeta{
+				HasRefreshToken: true,
+				ExpiresIn:       7200,
+				TokenType:       "Bearer",
+				Scope:           "offline_access",
 			},
 			User: domain.User{ID: "user-1", Name: "张三"},
 		},
@@ -170,10 +197,10 @@ func TestFeishuSessionReturnsCurrentSession(t *testing.T) {
 		result: domain.ConsoleSession{
 			ExpiresAt:    time.Now().Add(time.Hour),
 			SessionToken: "session-token",
-			ProviderToken: domain.FeishuToken{
-				RefreshToken: "secret-refresh-token",
-				ExpiresIn:    3600,
-				TokenType:    "Bearer",
+			Token: domain.SessionTokenMeta{
+				HasRefreshToken: true,
+				ExpiresIn:       3600,
+				TokenType:       "Bearer",
 			},
 			User: domain.User{ID: "user-1", Name: "张三"},
 		},
@@ -307,6 +334,19 @@ type fakeFeishuAuthService struct {
 	switchErr        error
 	switchTenantID   string
 	result           domain.ConsoleSession
+}
+
+type fakeLocalAuthService struct {
+	tenantID string
+	username string
+	password string
+	result   domain.ConsoleSession
+	err      error
+}
+
+func (s *fakeLocalAuthService) Login(_ context.Context, tenantID string, username string, password string) (domain.ConsoleSession, error) {
+	s.tenantID, s.username, s.password = tenantID, username, password
+	return s.result, s.err
 }
 
 func (s *fakeFeishuAuthService) SwitchTenant(_ context.Context, sessionToken string, tenantID string) (domain.ConsoleSession, error) {

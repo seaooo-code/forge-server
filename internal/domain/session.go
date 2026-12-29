@@ -18,6 +18,7 @@ type AuthSession struct {
 	UserID                        string
 	IdentityID                    string
 	ActiveTenantID                string
+	ExpiresAt                     time.Time
 	ProviderAccessToken           string
 	ProviderAccessTokenExpiresAt  time.Time
 	ProviderRefreshToken          string
@@ -34,6 +35,26 @@ type AuthSession struct {
 	ActiveTenantStatus TenantStatus
 }
 
+// IdentitySession 是身份源完成认证后交给通用会话模块的可选凭据。
+// 本地身份只设置 ExpiresAt；OAuth 适配器可以额外保存 access token 与 refresh token。
+type IdentitySession struct {
+	ExpiresAt             time.Time
+	AccessToken           string
+	AccessTokenExpiresAt  time.Time
+	RefreshToken          string
+	RefreshTokenExpiresAt time.Time
+	TokenType             string
+	Scope                 string
+}
+
+type SessionTokenMeta struct {
+	ExpiresIn             int
+	RefreshTokenExpiresIn int
+	TokenType             string
+	Scope                 string
+	HasRefreshToken       bool
+}
+
 // ConsoleSession 是鉴权通过后的会话，handler 从这里取当前用户和当前租户。
 type ConsoleSession struct {
 	SessionToken string
@@ -48,7 +69,7 @@ type ConsoleSession struct {
 	Grants        Grants
 	// ProviderAccessToken 只在服务端使用，不返回给前端。
 	ProviderAccessToken string
-	ProviderToken       FeishuToken
+	Token               SessionTokenMeta
 }
 
 // InHomeTenant 表示当前所在租户就是用户所属租户。只有这时才能用登录方式的 token 搜索通讯录。

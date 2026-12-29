@@ -971,10 +971,23 @@ func baseOpenAPIDocument() *openapi3.T {
 			}),
 			openapi3.WithPath("/api/v1/auth/tenants", &openapi3.PathItem{
 				Get: operation("listLoginTenants", "List tenants selectable on the login page", []string{"Auth"}, responses(
-					response(http.StatusOK, "Active tenants, without app credentials.", schemaRef("LoginTenantsResponse")),
+					response(http.StatusOK, "Active tenants and their available identity providers, without credentials.", schemaRef("LoginTenantsResponse")),
 					response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
-					response(http.StatusServiceUnavailable, "Feishu auth is unavailable.", schemaRef("ErrorResponse")),
+					response(http.StatusServiceUnavailable, "Authentication is unavailable.", schemaRef("ErrorResponse")),
 				)),
+			}),
+			openapi3.WithPath("/api/v1/auth/local/login", &openapi3.PathItem{
+				Post: func() *openapi3.Operation {
+					op := operation("loginLocalUser", "Log in with a local account", []string{"Auth"}, responses(
+						response(http.StatusOK, "Local user authenticated.", schemaRef("AuthSessionResponse")),
+						response(http.StatusUnauthorized, "Username or password is invalid.", schemaRef("ErrorResponse")),
+						response(http.StatusTooManyRequests, "Too many login attempts.", schemaRef("ErrorResponse")),
+						response(http.StatusServiceUnavailable, "Local authentication is unavailable.", schemaRef("ErrorResponse")),
+						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
+					))
+					op.RequestBody = requestBody("Local account credentials.", schemaRef("LocalLoginRequest"))
+					return op
+				}(),
 			}),
 			openapi3.WithPath("/api/v1/auth/feishu/authorize", &openapi3.PathItem{
 				Get: func() *openapi3.Operation {
@@ -1002,7 +1015,7 @@ func baseOpenAPIDocument() *openapi3.T {
 				}(),
 			}),
 			openapi3.WithPath("/api/v1/setup/status", &openapi3.PathItem{
-				Get: operation("getSetupStatus", "Whether the platform still needs its first tenant", []string{"Auth"}, responses(
+				Get: operation("getSetupStatus", "Whether the platform still needs its local administrator", []string{"Auth"}, responses(
 					response(http.StatusOK, "Setup status.", schemaRef("SetupStatusResponse")),
 					response(http.StatusTooManyRequests, "Too many requests.", schemaRef("ErrorResponse")),
 					response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
@@ -1010,15 +1023,15 @@ func baseOpenAPIDocument() *openapi3.T {
 			}),
 			openapi3.WithPath("/api/v1/setup/tenant", &openapi3.PathItem{
 				Post: func() *openapi3.Operation {
-					op := operation("setupFirstTenant", "Create the first tenant with the setup token from the server log", []string{"Auth"}, responses(
-						response(http.StatusCreated, "First tenant created; the first user to log in becomes SuperAdmin and the tenant's TenantAdmin.", schemaRef("TenantDetailResponse")),
-						response(http.StatusBadRequest, "Invalid tenant request.", schemaRef("ErrorResponse")),
+					op := operation("setupFirstTenant", "Create the first tenant and local administrator", []string{"Auth"}, responses(
+						response(http.StatusCreated, "First tenant and local SuperAdmin created.", schemaRef("TenantDetailResponse")),
+						response(http.StatusBadRequest, "Invalid setup request.", schemaRef("ErrorResponse")),
 						response(http.StatusForbidden, "Setup token is wrong.", schemaRef("ErrorResponse")),
 						response(http.StatusConflict, "Platform already has a tenant; setup is closed.", schemaRef("ErrorResponse")),
 						response(http.StatusTooManyRequests, "Too many requests.", schemaRef("ErrorResponse")),
 						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
 					))
-					op.RequestBody = requestBody("First tenant payload with setup token.", schemaRef("SetupTenantRequest"))
+					op.RequestBody = requestBody("First tenant and local administrator with setup token.", schemaRef("SetupTenantRequest"))
 					return op
 				}(),
 			}),
@@ -1029,8 +1042,8 @@ func baseOpenAPIDocument() *openapi3.T {
 					response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
 				)),
 				Post: func() *openapi3.Operation {
-					op := operation("createTenant", "Create tenant with its Feishu login app", []string{"Tenants"}, responses(
-						response(http.StatusCreated, "Tenant created. The first user to log in becomes its TenantAdmin.", schemaRef("TenantDetailResponse")),
+					op := operation("createTenant", "Create tenant with an optional Feishu identity adapter", []string{"Tenants"}, responses(
+						response(http.StatusCreated, "Tenant created.", schemaRef("TenantDetailResponse")),
 						response(http.StatusBadRequest, "Invalid tenant request.", schemaRef("ErrorResponse")),
 						response(http.StatusForbidden, "Only SuperAdmin can manage tenants.", schemaRef("ErrorResponse")),
 						response(http.StatusConflict, "Tenant id or Feishu app id already exists.", schemaRef("ErrorResponse")),
@@ -1091,11 +1104,9 @@ func baseOpenAPIDocument() *openapi3.T {
 				}(),
 			}),
 			openapi3.WithPath("/api/v1/auth/session", &openapi3.PathItem{
-				Get: operation("getAuthSession", "Get current auth session and refresh token when needed", []string{"Auth"}, responses(
+				Get: operation("getAuthSession", "Get the current authentication session", []string{"Auth"}, responses(
 					response(http.StatusOK, "Current auth session.", schemaRef("AuthSessionResponse")),
 					response(http.StatusUnauthorized, "Session is missing or expired.", schemaRef("ErrorResponse")),
-					response(http.StatusBadGateway, "Feishu token refresh failed.", schemaRef("ErrorResponse")),
-					response(http.StatusServiceUnavailable, "Feishu auth is not configured.", schemaRef("ErrorResponse")),
 					response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
 				)),
 			}),
@@ -1116,7 +1127,7 @@ func baseOpenAPIDocument() *openapi3.T {
 			openapi3.WithPath("/api/v1/auth/logout", &openapi3.PathItem{
 				Post: operation("logoutAuthSession", "Logout current auth session", []string{"Auth"}, responses(
 					responseNoBody(http.StatusNoContent, "Current auth session was removed."),
-					response(http.StatusServiceUnavailable, "Feishu auth is unavailable.", schemaRef("ErrorResponse")),
+					response(http.StatusServiceUnavailable, "Authentication is unavailable.", schemaRef("ErrorResponse")),
 					response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
 				)),
 			}),
@@ -1271,7 +1282,7 @@ func baseOpenAPIDocument() *openapi3.T {
 				"ConsoleSession": {Value: &openapi3.SecurityScheme{
 					Type:        "apiKey",
 					In:          "cookie",
-					Name:        feishuSessionCookieName,
+					Name:        consoleSessionCookieName,
 					Description: "Forge console session cookie.",
 				}},
 				"ArtifactBearer": {Value: &openapi3.SecurityScheme{
@@ -1426,7 +1437,9 @@ func baseOpenAPIDocument() *openapi3.T {
 				"StorageConfigurationTestFailedResponse": schemaValue(objectSchema("error").WithProperty("error", stringSchema("Error message.")).WithProperty("detail", stringSchema("Human readable failure reason, e.g. HTTP status and S3 error code. Never contains credentials."))),
 				"AuthSessionResponse":                    schemaValue(authSessionResponseSchema()),
 				"TenantSummary":                          schemaValue(tenantSummarySchema()),
+				"LoginTenant":                            schemaValue(loginTenantSchema()),
 				"LoginTenantsResponse":                   schemaValue(loginTenantsResponseSchema()),
+				"LocalLoginRequest":                      schemaValue(localLoginRequestSchema()),
 				"SwitchTenantRequest":                    schemaValue(objectSchema("tenantId").WithProperty("tenantId", stringSchema("Target tenant id."))),
 				"Tenant":                                 schemaValue(tenantSchema()),
 				"TenantsResponse":                        schemaValue(tenantsResponseSchema()),
@@ -3046,14 +3059,29 @@ func tenantSummarySchema() *openapi3.Schema {
 
 func loginTenantsResponseSchema() *openapi3.Schema {
 	return objectSchema("tenants").
-		WithPropertyRef("tenants", arraySchemaRef("TenantSummary"))
+		WithPropertyRef("tenants", arraySchemaRef("LoginTenant"))
+}
+
+func loginTenantSchema() *openapi3.Schema {
+	return objectSchema("id", "name", "authProviders").
+		WithProperty("id", stringSchema("Tenant id.")).
+		WithProperty("name", stringSchema("Tenant display name.")).
+		WithProperty("authProviders", identityProviderArraySchema("Available identity providers."))
+}
+
+func localLoginRequestSchema() *openapi3.Schema {
+	return objectSchema("tenantId", "username", "password").
+		WithProperty("tenantId", stringSchema("Tenant id selected on the login page.")).
+		WithProperty("username", stringSchema("Local username; matching is case-insensitive.")).
+		WithProperty("password", stringSchema("Local password."))
 }
 
 func tenantSchema() *openapi3.Schema {
-	return objectSchema("id", "name", "feishuAppId", "status", "sortOrder", "createdAt", "updatedAt").
+	return objectSchema("id", "name", "feishuAppId", "authProviders", "status", "sortOrder", "createdAt", "updatedAt").
 		WithProperty("id", stringSchema("Tenant id, lowercase letters, digits and dashes.")).
 		WithProperty("name", stringSchema("Tenant display name shown on the login page.")).
-		WithProperty("feishuAppId", stringSchema("Feishu app id (cli_...) used to log in. Cannot be changed after creation.")).
+		WithProperty("feishuAppId", stringSchema("Optional Feishu app id (cli_...). Once configured, it cannot be changed.")).
+		WithProperty("authProviders", identityProviderArraySchema("Configured identity providers.")).
 		WithProperty("status", enumStringSchema("Tenant status.", string(domain.TenantStatusActive), string(domain.TenantStatusDisabled))).
 		WithProperty("sortOrder", int32Schema("Order on the login page, ascending.")).
 		WithProperty("createdAt", dateTimeSchema("Creation time.")).
@@ -3073,13 +3101,13 @@ func tenantDetailResponseSchema() *openapi3.Schema {
 func tenantRequestSchema(create bool) *openapi3.Schema {
 	required := []string{"name", "status"}
 	if create {
-		required = append(required, "id", "feishuAppId", "feishuAppSecret")
+		required = append(required, "id")
 	}
 	return objectSchema(required...).
 		WithProperty("id", stringSchema("Tenant id. Only used on create.")).
 		WithProperty("name", stringSchema("Tenant display name.")).
-		WithProperty("feishuAppId", stringSchema("Feishu app id. Only used on create; must be omitted or unchanged on update.")).
-		WithProperty("feishuAppSecret", stringSchema("Feishu app secret, stored encrypted. Empty on update keeps the stored secret.")).
+		WithProperty("feishuAppId", stringSchema("Optional Feishu app id. Required together with feishuAppSecret when first configuring the adapter; cannot be changed later.")).
+		WithProperty("feishuAppSecret", stringSchema("Optional Feishu app secret, stored encrypted. Empty on update keeps the stored secret.")).
 		WithProperty("status", enumStringSchema("Tenant status.", string(domain.TenantStatusActive), string(domain.TenantStatusDisabled))).
 		WithProperty("sortOrder", int32Schema("Order on the login page, ascending."))
 }
@@ -3090,12 +3118,14 @@ func setupStatusResponseSchema() *openapi3.Schema {
 }
 
 func setupTenantRequestSchema() *openapi3.Schema {
-	return objectSchema("token", "id", "name", "feishuAppId", "feishuAppSecret").
+	return objectSchema("token", "id", "name", "adminUsername", "adminName", "adminPassword").
 		WithProperty("token", stringSchema("Setup token printed in the server log at startup.")).
 		WithProperty("id", stringSchema("Tenant id, lowercase letters, digits and dashes.")).
 		WithProperty("name", stringSchema("Tenant display name.")).
-		WithProperty("feishuAppId", stringSchema("Feishu app id (cli_...).")).
-		WithProperty("feishuAppSecret", stringSchema("Feishu app secret, stored encrypted."))
+		WithProperty("adminUsername", stringSchema("Local administrator username: 3-64 lowercase letters, digits, dot, underscore or dash.")).
+		WithProperty("adminName", stringSchema("Local administrator display name.")).
+		WithProperty("adminEmail", stringSchema("Optional local administrator email.")).
+		WithProperty("adminPassword", stringSchema("Local administrator password, 12-128 characters."))
 }
 
 func authSessionResponseSchema() *openapi3.Schema {
@@ -3122,7 +3152,7 @@ func userSchema() *openapi3.Schema {
 
 func sessionTokenSchema() *openapi3.Schema {
 	return objectSchema("expiresIn", "tokenType", "hasRefreshToken").
-		WithProperty("expiresIn", int32Schema("Login provider access token lifetime in seconds.")).
+		WithProperty("expiresIn", int32Schema("Authentication session lifetime in seconds.")).
 		WithProperty("refreshTokenExpiresIn", int32Schema("Login provider refresh token lifetime in seconds.")).
 		WithProperty("tokenType", stringSchema("Token type.")).
 		WithProperty("scope", stringSchema("Granted scopes.")).
@@ -3243,6 +3273,13 @@ func stringArraySchema(description string) *openapi3.Schema {
 	schema := openapi3.NewArraySchema()
 	schema.Description = description
 	schema.Items = schemaValue(stringSchema(""))
+	return schema
+}
+
+func identityProviderArraySchema(description string) *openapi3.Schema {
+	schema := openapi3.NewArraySchema()
+	schema.Description = description
+	schema.Items = schemaValue(enumStringSchema("Identity provider.", string(domain.IdentityProviderLocal), string(domain.IdentityProviderFeishu)))
 	return schema
 }
 

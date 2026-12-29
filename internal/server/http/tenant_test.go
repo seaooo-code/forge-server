@@ -91,12 +91,31 @@ func (s *fakeTenantService) SetupFirstTenant(_ context.Context, token string, in
 	return domain.Tenant{ID: input.ID, Name: input.Name, FeishuAppID: input.FeishuAppID, Status: domain.TenantStatusActive}, nil
 }
 
+func (s *fakeTenantService) Initialize(_ context.Context, token string, input domain.PlatformSetupInput) (domain.Tenant, error) {
+	if !s.setupRequired {
+		return domain.Tenant{}, domain.ErrPlatformSetupCompleted
+	}
+	if token != s.setupToken {
+		return domain.Tenant{}, domain.ErrInvalidSetupToken
+	}
+	s.setupRequired = false
+	return domain.Tenant{ID: input.TenantID, Name: input.TenantName, Status: domain.TenantStatusActive, AuthProviders: []domain.IdentityProvider{domain.IdentityProviderLocal}}, nil
+}
+
 func (s *fakeTenantService) CreateTenant(_ context.Context, input domain.TenantInput) (domain.Tenant, error) {
 	return domain.Tenant{ID: input.ID, Name: input.Name, FeishuAppID: input.FeishuAppID, Status: input.Status}, s.err
 }
 
 func (s *fakeTenantService) ListActiveTenants(context.Context) ([]domain.Tenant, error) {
 	return s.active, s.err
+}
+
+func (s *fakeTenantService) ListLoginTenants(context.Context) ([]domain.LoginTenant, error) {
+	result := make([]domain.LoginTenant, 0, len(s.active))
+	for _, tenant := range s.active {
+		result = append(result, domain.LoginTenant{ID: tenant.ID, Name: tenant.Name, AuthProviders: tenant.AuthProviders})
+	}
+	return result, s.err
 }
 
 func (s *fakeTenantService) ListTenants(context.Context) ([]domain.Tenant, error) {

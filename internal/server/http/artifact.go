@@ -105,10 +105,10 @@ type artifactMissingModuleResponse struct {
 	Reason string `json:"reason"`
 }
 
-func registerArtifactRoutes(group *echo.Group, service ArtifactService, tokenService ArtifactAccessTokenService, authService FeishuAuthService) {
+func registerArtifactRoutes(group *echo.Group, service ArtifactService, tokenService ArtifactAccessTokenService, authService ConsoleAuthService, cookieSecure bool) {
 	handler := artifactHandler{service: service}
 
-	group.GET("/artifacts/applications/:applicationSlug/modules/:moduleId/environments/:environment/builds/:buildId/file", handler.downloadFile, requireArtifactAccess(authService, tokenService))
+	group.GET("/artifacts/applications/:applicationSlug/modules/:moduleId/environments/:environment/builds/:buildId/file", handler.downloadFile, requireArtifactAccess(authService, tokenService, cookieSecure))
 	group.GET("/artifacts/applications/:applicationSlug/environments/:environment/manifest", handler.manifest, requireArtifactToken(tokenService))
 }
 

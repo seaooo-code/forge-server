@@ -17,6 +17,7 @@ import (
 
 type Config struct {
 	App       AppConfig
+	Auth      AuthConfig
 	Feishu    FeishuConfig
 	GitHub    GitHubConfig
 	HTTP      HTTPConfig
@@ -24,6 +25,13 @@ type Config struct {
 	Security  SecurityConfig
 	Telemetry TelemetryConfig
 	Worker    WorkerConfig
+}
+
+type AuthConfig struct {
+	// CookieSecure 控制控制台会话 Cookie 的 Secure 属性。默认在非 local 环境启用。
+	CookieSecure bool
+	// LocalSessionTTL 是本地账号登录后的固定会话有效期。
+	LocalSessionTTL time.Duration
 }
 
 type AppConfig struct {
@@ -274,12 +282,24 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	localSessionTTL, err := durationEnv("FORGE_AUTH_LOCAL_SESSION_TTL", 24*time.Hour)
+	if err != nil {
+		return Config{}, err
+	}
+	if localSessionTTL < 5*time.Minute || localSessionTTL > 30*24*time.Hour {
+		return Config{}, errors.New("parse FORGE_AUTH_LOCAL_SESSION_TTL: must be between 5m and 720h")
+	}
+
 	appEnv := stringEnv("APP_ENV", "local")
 	cfg := Config{
 		App: AppConfig{
 			Env:             appEnv,
 			ShutdownTimeout: shutdownTimeout,
 			ConsoleURL:      strings.TrimRight(stringEnv("FORGE_CONSOLE_URL", ""), "/"),
+		},
+		Auth: AuthConfig{
+			CookieSecure:    boolEnv("FORGE_AUTH_COOKIE_SECURE", appEnv != "local"),
+			LocalSessionTTL: localSessionTTL,
 		},
 		HTTP: HTTPConfig{
 			Addr: stringEnv("HTTP_ADDR", ":8080"),

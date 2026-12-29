@@ -14,6 +14,7 @@ import (
 	githubinfra "forge-server/internal/infra/github"
 	gitlabinfra "forge-server/internal/infra/gitlab"
 	otelinfra "forge-server/internal/infra/otel"
+	passwordinfra "forge-server/internal/infra/password"
 	"forge-server/internal/infra/postgres"
 	s3infra "forge-server/internal/infra/s3"
 	"forge-server/internal/infra/secretbox"
@@ -123,19 +124,28 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	storageService := service.NewStorageService(storageRepository, s3infra.NewTester())
 	userRepository := postgres.NewUserRepository(postgresPool)
 	feishuClient := feishuinfra.NewClient(cfg.Feishu, cfg.Telemetry.Enabled)
-	// 租户和它的飞书登录应用存库，App Secret 用 FORGE_SECRET_KEY 加密。没有任何租户时生成首次初始化令牌，
-	// 在控制台的初始化页面填写令牌即可创建第一个租户。
+	passwordHasher := passwordinfra.Argon2ID{}
+	// 首次初始化原子创建租户、本地管理员和 SuperAdmin；飞书应用是租户的可选身份源配置。
 	tenantService := service.NewTenantService(postgres.NewTenantRepository(postgresPool), secrets)
-	setupToken, err := tenantService.PrepareSetup(ctx)
+	setupService := service.NewSetupService(postgres.NewSetupRepository(postgresPool), passwordHasher)
+	setupToken, err := setupService.Prepare(ctx)
 	if err != nil {
 		postgresPool.Close()
 		cleanupOTel()
 		return nil, fmt.Errorf("prepare platform setup: %w", err)
 	}
 	if setupToken != "" {
-		logger.Warn("platform not initialized: open the console and enter this setup token to add the first tenant", "setupToken", setupToken)
+		logger.Warn("platform not initialized: open the console and enter this setup token to create the local administrator", "setupToken", setupToken)
 	}
-	feishuAuthService := service.NewFeishuAuthService(feishuClient, userRepository, tenantService, authorizationService)
+	authService := service.NewAuthService(userRepository, authorizationService)
+	feishuAuthService := service.NewFeishuAuthService(feishuClient, tenantService, authService)
+	authService.RegisterSessionRefresher(domain.IdentityProviderFeishu, feishuAuthService)
+	localAuthService, err := service.NewLocalAuthService(userRepository, passwordHasher, authService, cfg.Auth.LocalSessionTTL)
+	if err != nil {
+		postgresPool.Close()
+		cleanupOTel()
+		return nil, fmt.Errorf("initialize local auth: %w", err)
+	}
 	roleService := service.NewRoleService(postgres.NewRoleRepository(postgresPool), authorizationService)
 	feishuContactService := service.NewFeishuContactService(feishuClient, userRepository)
 	// 通知通道的 Webhook 和签名密钥用 FORGE_SECRET_KEY 加密，投递由 API 进程里的 dispatcher 发送。
@@ -172,9 +182,12 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		CodeSourceService:          codeSourceService,
 		WebhookService:             codeSourceService,
 		EnvironmentService:         environmentService,
+		AuthService:                authService,
+		LocalAuthService:           localAuthService,
 		FeishuAuthService:          feishuAuthService,
 		FeishuContactService:       feishuContactService,
 		TenantService:              tenantService,
+		SetupService:               setupService,
 		ModuleService:              moduleService,
 		ReleaseService:             releaseService,
 		ReleaseChannelService:      service.NewReleaseChannelService(postgres.NewReleaseChannelRepository(postgresPool)),
