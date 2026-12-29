@@ -2,7 +2,7 @@
 .git/
 .gitignore
 .dockerignore
-Dockerfile
+Dockerfile*
 .claude/
 .idea/
 .vscode/

@@ -8,18 +8,25 @@
 
 | 阶段 | 镜像 | 说明 |
 | --- | --- | --- |
-| 构建 | `micr.cloud.mioffice.cn/devx-build-image/golang:1.25-ubuntu24-base` | DevX Go 1.25 镜像，已配置公司 Go 代理。静态编译 `forge-server` 和 `forge-migrate`（`CGO_ENABLED=0`，`GOAMD64=v1`） |
-| 运行 | `micr.cloud.mioffice.cn/devx-build-image/base:ubuntu-2404-mini` | 从内网 apt 源安装 `ca-certificates` 和 `tzdata`，以 `work` 用户（uid 10000）运行 |
+| 构建 | `golang:1.25-bookworm` | 从公共 Go 模块代理下载依赖，静态编译 `forge-server`、`forge-migrate` 和 `forge-worker` |
+| 运行 | `debian:bookworm-slim` | 安装 `ca-certificates`、`tzdata` 和健康检查使用的 `wget`，以 `work` 用户（uid 10000）运行 |
 
 - 镜像内容：`/app/forge-server`、`/app/forge-migrate`、`/app/forge-worker`、`/app/migrations/`，工作目录 `/app`，默认启动 `forge-server`，监听 `8080`。API 和 worker 共用同一个镜像，用环境变量 `FORGE_ROLE` 选择启动哪个进程（见第 6 节）。镜像里没有 git 和 Docker。
 - 镜像里不包含 `.env`，所有配置通过环境变量注入（`.dockerignore` 排除了 `.env*`）。
-- 只使用标准 Dockerfile 语法，MIFLOW（kaniko）和本地 `docker build` 都能构建。
+- 默认镜像只依赖 Docker Hub 和公共 Go 模块代理，不需要公司网络。
+- 只使用标准 Dockerfile 语法，本地 Docker 和不支持 BuildKit 扩展的构建平台都能构建。
 
-本地构建并试运行（Apple Silicon 上需要 `--platform linux/amd64`）：
+本地构建并试运行：
 
 ```bash
-docker build --platform linux/amd64 -t forge-server:local .
+docker build -t forge-server:local .
 docker run --rm -p 18082:8080 --env-file <环境变量文件> forge-server:local
+```
+
+小米内部平台使用 [`Dockerfile.xiaomi`](../Dockerfile.xiaomi)。该文件保留 MICR 基础镜像、公司 Go 代理和 KeyCenter 工具，不属于公共构建路径：
+
+```bash
+docker build -f Dockerfile.xiaomi -t forge-server:xiaomi .
 ```
 
 ## 2. 依赖
