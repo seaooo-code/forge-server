@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/seaooo-code/forge-server/security/advisories/new
+    about: 请通过私密渠道报告尚未修复的安全漏洞
+  - name: Support policy
+    url: https://github.com/seaooo-code/forge-server/blob/main/SUPPORT.md
+    about: 提交问题前先确认公共支持范围

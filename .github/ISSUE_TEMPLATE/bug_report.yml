@@ -1,0 +1,74 @@
+name: Bug Report
+description: 报告可重复的软件缺陷
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢你报告问题。安全漏洞请使用 [私密漏洞报告](https://github.com/seaooo-code/forge-server/security/advisories/new)，不要填写此表单。
+  - type: dropdown
+    id: component
+    attributes:
+      label: 影响组件
+      options:
+        - API
+        - Worker
+        - 数据库迁移
+        - 容器或部署
+        - OpenAPI 文档
+        - 尚不确定
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题描述
+      description: 清楚描述实际行为及其影响。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 提供最小、稳定、可重复的步骤。
+      placeholder: |
+        1. 使用……配置启动
+        2. 调用或执行……
+        3. 看到……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: 版本或提交
+      description: 镜像标签、Git 提交 SHA 或分支。
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境
+      description: Go、PostgreSQL、操作系统、架构、部署方式及相关控制台版本。
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或补充信息
+      description: 请先删除令牌、Cookie、用户数据和内网地址。
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前检查
+      options:
+        - label: 我搜索过现有 Issue，确认没有相同问题。
+          required: true
+        - label: 这不是需要私密报告的安全漏洞。
+          required: true

@@ -28,6 +28,7 @@ WORKDIR /app
 COPY --from=build /out/forge-server /out/forge-migrate /out/forge-worker /app/
 COPY migrations/ /app/migrations/
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+COPY LICENSE /licenses/forge-server/LICENSE
 USER work
 ENV HTTP_ADDR=:8080
 EXPOSE 8080

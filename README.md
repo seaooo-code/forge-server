@@ -239,3 +239,7 @@ go test ./...
 公共 GitHub Actions CI 会在提交到 `main` 和 Pull Request 时执行以上检查，单独校验 OpenAPI 快照，并构建默认公共 Docker 镜像。工作流只有只读仓库权限，重复提交会取消同一分支上仍在运行的旧任务。
 
 目录分层与提交规范以 [`AGENTS.md`](AGENTS.md) 为准。数据库迁移规则（增量文件、自动执行、可重复执行）也在其中。
+
+## 参与和许可
+
+Forge Server 使用 [Apache License 2.0](LICENSE) 发布。参与贡献前请阅读 [贡献指南](CONTRIBUTING.md) 和 [行为准则](CODE_OF_CONDUCT.md)；一般问题与安全问题分别按 [支持说明](SUPPORT.md) 和 [安全策略](SECURITY.md) 提交。项目优先级和验收边界见 [Forge 路线图](https://github.com/seaooo-code/forge-console/blob/main/docs/roadmap.md)。
