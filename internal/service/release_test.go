@@ -335,20 +335,22 @@ func (r *fakeReleaseRepository) ResolveReleaseRoute(_ context.Context, input dom
 func (r *fakeReleaseRepository) UpdateReleaseGrayPercentage(_ context.Context, input domain.ReleaseGrayPercentageUpdateInput) (domain.ReleaseRecord, domain.ReleaseRoute, error) {
 	r.updateCalls++
 	r.lastUpdateInput = input
-	return domain.ReleaseRecord{
+	record := domain.ReleaseRecord{
 		ID:             input.ID,
 		ReleaseType:    domain.ReleaseTypeGray,
 		GrayStrategy:   domain.ReleaseGrayStrategyPercentage,
 		GrayPercentage: input.GrayPercentage,
 		ArtifactKey:    "rn-bundles/app/profile/qa/build-1",
-	}, domain.ReleaseRoute{
+	}
+	route := domain.ReleaseRoute{
 		ID:             "route-1",
 		ReleaseID:      input.ID,
 		RouteType:      domain.ReleaseRouteTypePercentage,
 		GrayStrategy:   domain.ReleaseGrayStrategyPercentage,
 		GrayPercentage: input.GrayPercentage,
 		ArtifactKey:    "rn-bundles/app/profile/qa/build-1",
-	}, nil
+	}
+	return record, route, nil
 }
 
 const testReleaseUUID = "018f4d7a-0a6c-789b-9c12-36a4dfd9d001"
