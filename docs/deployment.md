@@ -29,6 +29,8 @@ docker run --rm -p 18082:8080 --env-file <环境变量文件> forge-server:local
 docker build -f Dockerfile.xiaomi -t forge-server:xiaomi .
 ```
 
+公共 GitHub Actions CI 会构建默认 `Dockerfile`，防止公共基础镜像、模块下载或容器装配回归；小米内部的 `Dockerfile.xiaomi` 不属于公共 CI 路径。
+
 ## 2. 依赖
 
 | 依赖 | 要求 |
