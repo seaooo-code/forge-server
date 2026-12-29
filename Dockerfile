@@ -1,5 +1,5 @@
 # forge-server 镜像：API 进程（forge-server）、迁移工具（forge-migrate）和构建 worker（forge-worker）。
-# 镜像里没有 git 和 Docker，worker 在这里只能处理 gitlab_ci 构建，需要 Docker 的 worker 部署方式另定。默认启动 forge-server，设置 FORGE_ROLE=worker 时启动 forge-worker。
+# 镜像里没有 git 和 Docker，worker 在这里只能处理 gitlab_ci 构建，需要执行 Docker 构建的 worker 用 Dockerfile.worker。默认启动 forge-server，设置 FORGE_ROLE=worker 时启动 forge-worker。
 # 默认构建只依赖 Docker Hub 和公共 Go 模块代理；小米内部构建使用 Dockerfile.xiaomi。部署说明见 docs/deployment.md。
 
 ARG GO_IMAGE=golang:1.25-bookworm

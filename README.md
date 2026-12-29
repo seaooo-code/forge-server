@@ -168,7 +168,7 @@ rn-bundles/{应用 slug}/{模块 id}/{环境 code}/{构建记录 ID}/{dist 内�
 
 ## 部署
 
-容器镜像、环境变量、Matrix 部署空间和健康检查配置见 [部署说明](docs/deployment.md)。只处理 `gitlab_ci` 构建的 worker 可以用同一个镜像部署，需要 Docker 的 worker 部署方式另定，扩缩容机制见 [worker 扩缩容](docs/worker-scaling.md)。
+容器镜像、环境变量、Matrix 部署空间和健康检查配置见 [部署说明](docs/deployment.md)。只处理 `gitlab_ci` 构建的 worker 可以用同一个镜像部署，需要执行 Docker 构建的 worker 使用 `Dockerfile.worker`，扩缩容机制见 [worker 扩缩容](docs/worker-scaling.md)。
 
 ## API 与健康检查
 
@@ -237,7 +237,7 @@ go vet ./...
 go test ./...
 ```
 
-公共 GitHub Actions CI 会在提交到 `main` 和 Pull Request 时执行以上检查，单独校验 OpenAPI 快照，并构建默认公共 Docker 镜像。工作流只有只读仓库权限，重复提交会取消同一分支上仍在运行的旧任务。
+公共 GitHub Actions CI 会在提交到 `main` 和 Pull Request 时执行以上检查，单独校验 OpenAPI 快照，并构建默认公共镜像和 worker 镜像。检查全部通过后，`main` 上的提交会发布 `linux/amd64` 和 `linux/arm64` 的 `forge-server`、`forge-worker` 镜像到 GHCR，标签为 `main` 和 `sha-<提交哈希>`。只有发布任务有写入 Packages 的权限，其余任务只读；重复提交会取消同一分支上仍在运行的旧任务。
 
 目录分层与提交规范以 [`AGENTS.md`](AGENTS.md) 为准。数据库迁移规则（增量文件、自动执行、可重复执行）也在其中。
 
