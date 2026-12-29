@@ -42,7 +42,8 @@ func TestRequestFailsWhenStorageNeverResponds(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected head bucket to fail on a storage that never responds")
 	}
-	if elapsed := time.Since(started); elapsed > 5*time.Second {
+	// SDK 默认共尝试 3 次，两次重试前分别随机等待最多 2 秒和 4 秒，加上 3 次响应头超时，最长约 6.3 秒。
+	if elapsed := time.Since(started); elapsed > 10*time.Second {
 		t.Fatalf("expected response header timeout to stop the request quickly, took %v", elapsed)
 	}
 }
