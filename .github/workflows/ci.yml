@@ -134,3 +134,34 @@ jobs:
               "$REGISTRY/$image:sha-$GITHUB_SHA-amd64" \
               "$REGISTRY/$image:sha-$GITHUB_SHA-arm64"
           done
+
+  deploy:
+    name: Deploy to Dokploy
+    needs: publish-manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      # 镜像的 main 标签更新后才通知 Dokploy，部署时会拉取刚发布的镜像。
+      # Dokploy 按 GitHub push 事件的格式核对分支，只有返回 200 才表示已接受部署。
+      - name: Trigger deployment
+        env:
+          DEPLOY_WEBHOOK: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$DEPLOY_WEBHOOK" ]; then
+            echo "::error::DOKPLOY_DEPLOY_WEBHOOK is not set, so the new images were published but not deployed."
+            exit 1
+          fi
+          payload="$(jq --null-input --arg ref "$GITHUB_REF" --arg id "$GITHUB_SHA" \
+            --arg message "${GITHUB_REPOSITORY#*/}: ${COMMIT_MESSAGE%%$'\n'*}" \
+            '{ref: $ref, head_commit: {id: $id, message: $message}, commits: []}')"
+          status="$(curl --silent --output response.json --write-out '%{http_code}' \
+            --max-time 30 --retry 5 --retry-delay 10 --retry-connrefused \
+            --header 'Content-Type: application/json' --header 'X-GitHub-Event: push' \
+            --data "$payload" "$DEPLOY_WEBHOOK")" || true
+          if [ "$status" != 200 ]; then
+            echo "::error::Dokploy did not accept the deployment (HTTP $status): $(jq --raw-output '.message // empty' response.json 2>/dev/null)"
+            exit 1
+          fi
+          echo "Dokploy accepted the deployment of $GITHUB_SHA."
