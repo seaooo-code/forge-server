@@ -1,14 +1,24 @@
 package httpserver
 
 import (
+	"crypto/subtle"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"forge-server/internal/domain"
 
 	"github.com/labstack/echo/v4"
+)
+
+const (
+	githubManifestStateCookieName = "forge_github_manifest_state"
+	githubManifestStateCookiePath = "/api/v1/code-sources/github/manifest"
+	// GitHub 的 manifest code 有效期是 1 小时，state 与它保持一致。
+	githubManifestStateMaxAge = time.Hour
 )
 
 type codeSourceHandler struct {
@@ -109,7 +119,7 @@ type codeSourceRepositoryResponse struct {
 	WebURL               string `json:"webUrl"`
 }
 
-func registerCodeSourceRoutes(group *echo.Group, publicGroup *echo.Group, service CodeSourceService, authService ConsoleAuthService, authorization AuthorizationService, installRedirectURL string, cookieSecure bool) {
+func registerCodeSourceRoutes(group *echo.Group, service CodeSourceService, authService ConsoleAuthService, authorization AuthorizationService, installRedirectURL string, cookieSecure bool) {
 	handler := codeSourceHandler{
 		authService:        authService,
 		authorization:      authorization,
@@ -121,7 +131,7 @@ func registerCodeSourceRoutes(group *echo.Group, publicGroup *echo.Group, servic
 	// GitHub App 创建与安装流程。
 	group.GET("/code-sources", handler.list)
 	group.GET("/code-sources/github/manifest", handler.manifest)
-	publicGroup.GET("/code-sources/github/manifest/callback", handler.completeManifest)
+	group.GET("/code-sources/github/manifest/callback", handler.completeManifest)
 	group.GET("/code-sources/github/install-url", handler.installURL)
 	group.GET("/code-sources/github/install/callback", handler.completeInstallation)
 
@@ -174,8 +184,21 @@ func (h codeSourceHandler) manifest(c echo.Context) error {
 	if err != nil {
 		return codeSourceErrorResponse(c, err)
 	}
+	actionURL, err := url.Parse(manifest.ActionURL)
+	if err != nil {
+		return codeSourceErrorResponse(c, err)
+	}
+	state, err := randomOAuthState()
+	if err != nil {
+		return codeSourceErrorResponse(c, err)
+	}
+	query := actionURL.Query()
+	query.Set("state", state)
+	actionURL.RawQuery = query.Encode()
+	h.setManifestStateCookie(c, state, int(githubManifestStateMaxAge.Seconds()))
+
 	return c.JSON(http.StatusOK, codeSourceAppManifestResponse{
-		ActionURL: manifest.ActionURL,
+		ActionURL: actionURL.String(),
 		Manifest:  manifest.Payload,
 	})
 }
@@ -192,9 +215,16 @@ func (h codeSourceHandler) installURL(c echo.Context) error {
 	return c.JSON(http.StatusOK, codeSourceInstallURLResponse{URL: installURL.URL})
 }
 
+// completeManifest 处理 GitHub 创建 App 后的浏览器跳转。App 配置归属当前租户，所以必须带控制台会话；
+// state 用来确认这次创建是同一个浏览器发起的，避免管理员被诱导写入别人的 App。
 func (h codeSourceHandler) completeManifest(c echo.Context) error {
-	if h.service == nil {
-		return codeSourceUnavailable(c)
+	if _, ok, err := h.authorize(c, domain.PermissionCodeSourceManage); err != nil || !ok {
+		return err
+	}
+	cookie, err := c.Cookie(githubManifestStateCookieName)
+	h.setManifestStateCookie(c, "", -1)
+	if err != nil || cookie.Value == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(c.QueryParam("state"))) != 1 {
+		return codeSourceErrorResponse(c, domain.ErrInvalidCodeSourceInput)
 	}
 
 	installURL, err := h.service.CompleteAppManifest(c.Request().Context(), c.QueryParam("code"))
@@ -202,6 +232,13 @@ func (h codeSourceHandler) completeManifest(c echo.Context) error {
 		return codeSourceErrorResponse(c, err)
 	}
 	return c.Redirect(http.StatusFound, installURL.URL)
+}
+
+func (h codeSourceHandler) setManifestStateCookie(c echo.Context, value string, maxAge int) {
+	c.SetCookie(&http.Cookie{
+		Name: githubManifestStateCookieName, Value: value, Path: githubManifestStateCookiePath, MaxAge: maxAge,
+		HttpOnly: true, Secure: h.cookieSecure, SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func (h codeSourceHandler) completeInstallation(c echo.Context) error {

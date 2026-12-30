@@ -620,12 +620,8 @@ func baseOpenAPIDocument() *openapi3.T {
 			}),
 			openapi3.WithPath("/api/v1/code-sources/github/manifest/callback", &openapi3.PathItem{
 				Get: func() *openapi3.Operation {
-					op := operation("completeCodeSourceAppManifest", "Complete GitHub App manifest callback", []string{"CodeSources"}, responses(
+					op := operation("completeCodeSourceAppManifest", "Complete GitHub App manifest callback", []string{"CodeSources"}, codeSourceResponses(
 						response(http.StatusFound, "Redirects to GitHub App installation URL.", nil),
-						response(http.StatusBadRequest, "Invalid code source manifest callback.", schemaRef("ErrorResponse")),
-						response(http.StatusServiceUnavailable, "Code source auth is not configured.", schemaRef("ErrorResponse")),
-						response(http.StatusBadGateway, "Code source provider request failed.", schemaRef("ErrorResponse")),
-						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
 					))
 					op.Parameters = codeSourceManifestCallbackParameters()
 					return op
@@ -1871,6 +1867,11 @@ func codeSourceManifestCallbackParameters() openapi3.Parameters {
 			Value: openapi3.NewQueryParameter("code").
 				WithDescription("Temporary GitHub App manifest code returned by GitHub.").
 				WithSchema(stringSchema("GitHub App manifest code.")),
+		},
+		{
+			Value: openapi3.NewQueryParameter("state").
+				WithDescription("State returned by GitHub. Must match the state cookie set when the manifest was requested.").
+				WithSchema(stringSchema("Manifest flow state.")),
 		},
 	}
 }

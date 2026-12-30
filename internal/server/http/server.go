@@ -299,7 +299,7 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 	registerBuildRoutes(protectedAPI, deps.BuildService, deps.AuthorizationService)
 	registerBuildLogRoutes(protectedAPI, deps.BuildLogService)
 	registerBuildAdapterRoutes(protectedAPI, deps.BuildAdapterService, deps.AuthorizationService)
-	registerCodeSourceRoutes(protectedAPI, api, deps.CodeSourceService, authService, deps.AuthorizationService, cfg.GitHub.InstallRedirectURL, cfg.Auth.CookieSecure)
+	registerCodeSourceRoutes(protectedAPI, deps.CodeSourceService, authService, deps.AuthorizationService, cfg.GitHub.InstallRedirectURL, cfg.Auth.CookieSecure)
 	registerDashboardRoutes(protectedAPI, deps.DashboardService)
 	registerEnvironmentRoutes(protectedAPI, deps.EnvironmentService, deps.AuthorizationService)
 	registerTenantRoutes(protectedAPI, deps.TenantService, deps.AuthorizationService)

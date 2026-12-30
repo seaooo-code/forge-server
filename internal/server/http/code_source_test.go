@@ -57,6 +57,7 @@ func TestGitHubAppRoutesRequireManagePermission(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/code-sources/github/manifest",
+		"/api/v1/code-sources/github/manifest/callback?code=temp&state=good",
 		"/api/v1/code-sources/github/install-url",
 		"/api/v1/code-sources/github/install/callback?installation_id=1001",
 	} {
@@ -78,20 +79,74 @@ func TestGetCodeSourceAppManifest(t *testing.T) {
 	}
 	var response codeSourceAppManifestResponse
 	decodeTestJSON(t, rec, &response)
-	if response.ActionURL != "https://github.com/settings/apps/new" || response.Manifest != `{"name":"Forge"}` {
+	var stateCookie *http.Cookie
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == githubManifestStateCookieName {
+			stateCookie = cookie
+		}
+	}
+	if stateCookie == nil || stateCookie.Value == "" || !stateCookie.HttpOnly {
+		t.Fatalf("unexpected state cookie: %+v", stateCookie)
+	}
+	if response.ActionURL != "https://github.com/settings/apps/new?state="+stateCookie.Value || response.Manifest != `{"name":"Forge"}` {
 		t.Fatalf("unexpected manifest: %+v", response)
 	}
 }
 
-func TestCompleteCodeSourceAppManifestRedirectsToInstallURL(t *testing.T) {
-	e := New(config.Config{}, Dependencies{CodeSourceService: &fakeCodeSourceService{
+func TestCompleteCodeSourceAppManifestSavesConfigForActiveTenant(t *testing.T) {
+	service := &fakeCodeSourceService{
 		completeManifestURL: domain.CodeSourceInstallURL{URL: "https://github.com/apps/forge/installations/new"},
-	}})
-
-	rec := serveCodeSourceRequest(e, http.MethodGet, "/api/v1/code-sources/github/manifest/callback?code=temp", nil, false)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://github.com/apps/forge/installations/new" {
-		t.Fatalf("unexpected redirect: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
+	auth := testConsoleAuthService()
+	auth.result.ActiveTenant = domain.TenantSummary{ID: "acme"}
+	e := newAuthorizedTestServer(Dependencies{CodeSourceService: service, FeishuAuthService: auth})
+
+	rec := serveManifestCallback(e, "good", "good", true)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://github.com/apps/forge/installations/new" {
+		t.Fatalf("unexpected redirect: %d %s %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	if service.lastManifestTenantID != "acme" {
+		t.Fatalf("expected app config to be saved for the active tenant, got %q", service.lastManifestTenantID)
+	}
+}
+
+func TestCompleteCodeSourceAppManifestRejectsUntrustedCallback(t *testing.T) {
+	tests := []struct {
+		name        string
+		cookie      string
+		state       string
+		withSession bool
+		wantStatus  int
+	}{
+		{name: "no session", cookie: "good", state: "good", wantStatus: http.StatusUnauthorized},
+		{name: "no cookie", state: "good", withSession: true, wantStatus: http.StatusBadRequest},
+		{name: "no state", cookie: "good", withSession: true, wantStatus: http.StatusBadRequest},
+		{name: "empty state and cookie", withSession: true, wantStatus: http.StatusBadRequest},
+		{name: "state mismatch", cookie: "good", state: "bad", withSession: true, wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := &fakeCodeSourceService{}
+			e := newAuthorizedTestServer(Dependencies{CodeSourceService: service})
+			rec := serveManifestCallback(e, tt.cookie, tt.state, tt.withSession)
+			if rec.Code != tt.wantStatus || service.manifestCalls != 0 {
+				t.Fatalf("expected status %d without calling the service, got %d with %d calls: %s", tt.wantStatus, rec.Code, service.manifestCalls, rec.Body.String())
+			}
+		})
+	}
+}
+
+func serveManifestCallback(e http.Handler, cookie string, state string, withSession bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/code-sources/github/manifest/callback?code=temp&state="+state, nil)
+	if cookie != "" {
+		req.AddCookie(&http.Cookie{Name: githubManifestStateCookieName, Value: cookie})
+	}
+	if withSession {
+		addTestConsoleSession(req)
+	}
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	return rec
 }
 
 func TestCompleteCodeSourceInstallationRecordsPlatformUser(t *testing.T) {
@@ -318,17 +373,25 @@ type fakeCodeSourceService struct {
 	page                domain.RepositoryPage
 	webhook             domain.CodeSourceConnectionWebhook
 
-	lastCreate         domain.CodeSourceConnectionCreateInput
-	lastFilters        domain.CodeSourceConnectionFilters
-	lastID             string
-	lastInstallationID int64
-	lastSearch         domain.RepositorySearchInput
-	lastSetupAction    string
-	lastUpdate         domain.CodeSourceConnectionUpdateInput
-	lastUserID         string
+	lastCreate           domain.CodeSourceConnectionCreateInput
+	lastFilters          domain.CodeSourceConnectionFilters
+	lastID               string
+	lastInstallationID   int64
+	lastManifestTenantID string
+	manifestCalls        int
+	lastSearch           domain.RepositorySearchInput
+	lastSetupAction      string
+	lastUpdate           domain.CodeSourceConnectionUpdateInput
+	lastUserID           string
 }
 
-func (s *fakeCodeSourceService) CompleteAppManifest(context.Context, string) (domain.CodeSourceInstallURL, error) {
+func (s *fakeCodeSourceService) CompleteAppManifest(ctx context.Context, _ string) (domain.CodeSourceInstallURL, error) {
+	s.manifestCalls++
+	tenantID, err := domain.TenantIDFromContext(ctx)
+	if err != nil {
+		return domain.CodeSourceInstallURL{}, err
+	}
+	s.lastManifestTenantID = tenantID
 	return s.completeManifestURL, s.err
 }
 
