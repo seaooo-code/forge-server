@@ -121,7 +121,7 @@ ENV_FILE=/path/to/forge.env go run ./cmd/forge-server
 代码源管理使用 GitHub App Manifest：
 
 1. Forge Console 请求 manifest 并跳转 GitHub 创建 App。
-2. GitHub 回调服务端，服务端保存 App ID、slug、private key 和 webhook secret。
+2. GitHub 跳回服务端，服务端校验控制台登录、代码源管理权限和 `state`，再把 App ID、slug、private key 和 webhook secret 保存到当前租户。
 3. 用户安装 GitHub App 并选择授权仓库。
 4. 服务端使用 App JWT 换取 installation access token，搜索仓库或供 worker 拉取代码。
 

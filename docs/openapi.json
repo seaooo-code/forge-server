@@ -13358,6 +13358,15 @@
               "description": "GitHub App manifest code.",
               "type": "string"
             }
+          },
+          {
+            "description": "State returned by GitHub. Must match the state cookie set when the manifest was requested.",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "Manifest flow state.",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13375,7 +13384,37 @@
                 }
               }
             },
-            "description": "Invalid code source manifest callback."
+            "description": "Invalid code source request or credential."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Current user cannot manage or use code source connections."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code source connection, repository or installation not found."
           },
           "500": {
             "content": {
