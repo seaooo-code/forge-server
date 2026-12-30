@@ -6,8 +6,11 @@ import (
 )
 
 var (
-	ErrUserNotFound       = errors.New("user not found")
-	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrUserNotFound             = errors.New("user not found")
+	ErrInvalidCredentials       = errors.New("invalid credentials")
+	ErrInvalidLocalAccountInput = errors.New("invalid local account input")
+	ErrLocalIdentityRequired    = errors.New("local identity required")
+	ErrLocalUsernameConflict    = errors.New("local username conflict")
 	// ErrUserTenantMismatch 表示引用的用户不属于当前租户，例如把其他租户的人设为负责人。
 	ErrUserTenantMismatch = errors.New("user does not belong to current tenant")
 )

@@ -6,7 +6,7 @@ Forge Server 是 RN Bundle 交付平台的后端服务，负责应用与模块�
 
 ```mermaid
 flowchart LR
-  Console["Forge Console"] -->|"Feishu session / REST"| API["forge-server"]
+  Console["Forge Console"] -->|"Console session / REST"| API["forge-server"]
   Client["RN Client"] -->|"Bearer token / manifest"| API
   API --> PostgreSQL[(PostgreSQL)]
   API --> Feishu["飞书开放平台"]
@@ -19,13 +19,14 @@ flowchart LR
   API --> S3
 ```
 
-仓库提供三个独立入口：
+仓库提供四个独立入口：
 
 | 进程 | 职责 |
 | --- | --- |
-| `cmd/forge-server` | 启动 Echo HTTP API、自动迁移数据库、维护飞书会话和发布路由 |
+| `cmd/forge-server` | 启动 Echo HTTP API、自动迁移数据库、维护控制台会话和发布路由 |
 | `cmd/forge-worker` | 从 PostgreSQL 抢占待构建任务，执行 Git、Docker 和 S3 上传 |
 | `cmd/forge-migrate` | 仅执行 PostgreSQL 数据库迁移 |
+| `cmd/forge-admin` | 应急重置本地账号密码，并撤销该账号的全部会话 |
 
 ## 核心能力
 
@@ -35,7 +36,7 @@ flowchart LR
 - S3 兼容对象存储配置与连通性检查
 - 全量与比例灰度发布，以及按需求组织的提测单（成员按 userId 拿到指定分支的构建）
 - 面向客户端的应用 manifest 与单文件产物下载
-- 飞书 OAuth 登录、用户搜索和 session 管理
+- 本地管理员账号、通用 session，以及可选的飞书 OAuth 登录和用户搜索
 - OpenAPI 3.0 文档、健康检查和 OpenTelemetry 导出
 
 ## 本地运行
@@ -62,7 +63,7 @@ HTTP        http://127.0.0.1:8080
 
 PostgreSQL 中需要提前创建 `forge_server` 数据库。API 启动时会连接 PostgreSQL 并执行迁移，数据库不可用会导致初始化失败。
 
-首次启动时租户表为空，日志会打印一行 `platform not initialized` 和 `setupToken`。打开控制台进入「初始化平台」页面，填入令牌、租户信息和本地管理员账号。初始化会原子创建首个租户、本地身份和 SuperAdmin 授权，不需要飞书应用。其他租户和可选的飞书身份源在「平台 → 租户」维护。租户之间完全隔离，见 [docs/tenants.md](docs/tenants.md)。
+首次启动时租户表为空，日志会打印一行 `platform not initialized` 和 `setupToken`。打开控制台进入「初始化平台」页面，填入令牌、租户信息和本地管理员账号。初始化会原子创建首个租户、本地身份和 SuperAdmin 授权，不需要飞书应用。登录后可从用户菜单修改本地用户名或密码；忘记密码时使用 `forge-admin reset-local-password`。其他租户和可选的飞书身份源在「平台 → 租户」维护。租户之间完全隔离，见 [docs/tenants.md](docs/tenants.md)。
 
 启用飞书身份源时，飞书应用要把 `{前端地址}/login/feishu/callback`（本地是 `http://127.0.0.1:5173/login/feishu/callback`）加进重定向 URL 白名单。与本地 `forge-console` 联调时同时保持：
 
@@ -159,12 +160,12 @@ rn-bundles/{应用 slug}/{模块 id}/{环境 code}/{构建记录 ID}/{dist 内�
 
 | 请求类型 | 鉴权方式 |
 | --- | --- |
-| Forge Console 管理接口 | 飞书登录 session cookie，并叠加全局角色或应用成员权限 |
+| Forge Console 管理接口 | 本地账号或飞书登录签发的通用 session cookie，并叠加平台、租户或应用权限 |
 | 客户端应用 manifest | `Authorization: Bearer <artifact-access-token>` |
 | 单文件产物下载 | 控制台 session 或 artifact access token |
 | Worker 拉取仓库 | GitHub App installation access token 或 GitLab 连接令牌 |
 
-系统中首位完成飞书登录的用户会被初始化为 `SuperAdmin`，并成为其所属租户的 `TenantAdmin`。后续权限由用户角色和应用成员角色共同决定：`SuperAdmin` 全平台生效，其余角色只在用户所属租户内生效。
+首次初始化时创建的本地管理员会获得 `SuperAdmin`。后续权限通过租户级和应用级角色授予：`SuperAdmin` 全平台生效，其余角色只在授权范围内生效。
 
 ## 部署
 

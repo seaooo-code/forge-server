@@ -197,7 +197,7 @@ create index if not exists idx_test_plans_open
 
 ## 8. 接口
 
-控制台接口，飞书登录会话鉴权：
+控制台接口，通用登录会话鉴权：
 
 | 方法和路径 | 说明 |
 | --- | --- |

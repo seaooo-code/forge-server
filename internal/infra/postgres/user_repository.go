@@ -324,6 +324,106 @@ func (r *UserRepository) RecordIdentityLogin(ctx context.Context, identityID str
 	return nil
 }
 
+// UpdateLocalCredential 在同一个事务里更新本地身份，并把当前会话轮换为新 token、撤销其他会话。
+func (r *UserRepository) UpdateLocalCredential(ctx context.Context, identityID string, expectedPasswordHash string, username string, passwordHash string, currentSessionTokenHash string, nextSessionTokenHash string) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin update local credential: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var storedPasswordHash string
+	if err := tx.QueryRow(ctx, `
+		select c.password_hash
+		from local_credentials c
+		join user_identities i on i.id = c.identity_id
+		where c.identity_id = $1 and i.provider = 'local'
+		for update of c
+	`, identityID).Scan(&storedPasswordHash); errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrInvalidCredentials
+	} else if err != nil {
+		return fmt.Errorf("lock local credential: %w", err)
+	}
+	if storedPasswordHash != expectedPasswordHash {
+		return domain.ErrInvalidCredentials
+	}
+
+	if _, err := tx.Exec(ctx, `
+		update user_identities
+		set subject = $2, profile = jsonb_set(profile, '{username}', to_jsonb($2::text), true), updated_at = now()
+		where id = $1 and provider = 'local'
+	`, identityID, username); err != nil {
+		if isUniqueViolation(err) {
+			return domain.ErrLocalUsernameConflict
+		}
+		return fmt.Errorf("update local username: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		update local_credentials set password_hash = $2, updated_at = now() where identity_id = $1
+	`, identityID, passwordHash); err != nil {
+		return fmt.Errorf("update local password: %w", err)
+	}
+	sessionTag, err := tx.Exec(ctx, `
+		update auth_sessions
+		set session_token_hash = $3, updated_at = now(), last_seen_at = now()
+		where identity_id = $1 and session_token_hash = $2
+	`, identityID, currentSessionTokenHash, nextSessionTokenHash)
+	if err != nil {
+		return fmt.Errorf("rotate local auth session: %w", err)
+	}
+	if sessionTag.RowsAffected() != 1 {
+		return domain.ErrSessionNotFound
+	}
+	if _, err := tx.Exec(ctx, `delete from auth_sessions where identity_id = $1 and session_token_hash <> $2`, identityID, nextSessionTokenHash); err != nil {
+		return fmt.Errorf("revoke other local auth sessions: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit update local credential: %w", err)
+	}
+	return nil
+}
+
+// ResetLocalPassword 按租户和用户名重置密码，并撤销该身份的全部会话。
+func (r *UserRepository) ResetLocalPassword(ctx context.Context, tenantID string, username string, passwordHash string) (domain.User, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("begin reset local password: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var identityID string
+	user, err := scanUser(tx.QueryRow(ctx, `
+		select u.id, u.tenant_id, u.name, u.email, u.avatar_url, u.created_at, u.updated_at
+		from user_identities i
+		join users u on u.id = i.user_id
+		join local_credentials c on c.identity_id = i.id
+		where u.tenant_id = $1 and i.provider = 'local' and i.issuer = $1 and i.subject = $2
+		for update of c
+	`, tenantID, username))
+	if errors.Is(err, domain.ErrUserNotFound) {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("find local account for reset: %w", err)
+	}
+	if err := tx.QueryRow(ctx, `
+		select i.id from user_identities i
+		where i.user_id = $1 and i.provider = 'local' and i.issuer = $2 and i.subject = $3
+	`, user.ID, tenantID, username).Scan(&identityID); err != nil {
+		return domain.User{}, fmt.Errorf("find local identity for reset: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `update local_credentials set password_hash = $2, updated_at = now() where identity_id = $1`, identityID, passwordHash); err != nil {
+		return domain.User{}, fmt.Errorf("reset local password: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `delete from auth_sessions where identity_id = $1`, identityID); err != nil {
+		return domain.User{}, fmt.Errorf("revoke reset local password sessions: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.User{}, fmt.Errorf("commit reset local password: %w", err)
+	}
+	return user, nil
+}
+
 // SetSessionActiveTenant 切换会话当前所在的租户，租户必须存在且启用中。
 func (r *UserRepository) SetSessionActiveTenant(ctx context.Context, tokenHash string, tenantID string) error {
 	tag, err := r.pool.Exec(ctx, `

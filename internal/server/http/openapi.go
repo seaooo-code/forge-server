@@ -989,6 +989,21 @@ func baseOpenAPIDocument() *openapi3.T {
 					return op
 				}(),
 			}),
+			openapi3.WithPath("/api/v1/auth/local/account", &openapi3.PathItem{
+				Patch: func() *openapi3.Operation {
+					op := operation("updateLocalAccount", "Update the current local account", []string{"Auth"}, responses(
+						response(http.StatusOK, "Local username or password updated; the current session is rotated and other sessions are revoked.", schemaRef("AuthSessionResponse")),
+						response(http.StatusBadRequest, "Username or new password is invalid.", schemaRef("ErrorResponse")),
+						response(http.StatusUnauthorized, "The current password or session is invalid.", schemaRef("ErrorResponse")),
+						response(http.StatusConflict, "The session is not local, or the username is already used in this tenant.", schemaRef("ErrorResponse")),
+						response(http.StatusTooManyRequests, "Too many account update attempts.", schemaRef("ErrorResponse")),
+						response(http.StatusServiceUnavailable, "Local authentication is unavailable.", schemaRef("ErrorResponse")),
+						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
+					))
+					op.RequestBody = requestBody("Current password and desired local account fields. Empty newPassword keeps the current password.", schemaRef("LocalAccountUpdateRequest"))
+					return op
+				}(),
+			}),
 			openapi3.WithPath("/api/v1/auth/feishu/authorize", &openapi3.PathItem{
 				Get: func() *openapi3.Operation {
 					op := operation("authorizeFeishu", "Redirect to Feishu OAuth authorization page", []string{"Auth"}, responses(
@@ -1440,6 +1455,7 @@ func baseOpenAPIDocument() *openapi3.T {
 				"LoginTenant":                            schemaValue(loginTenantSchema()),
 				"LoginTenantsResponse":                   schemaValue(loginTenantsResponseSchema()),
 				"LocalLoginRequest":                      schemaValue(localLoginRequestSchema()),
+				"LocalAccountUpdateRequest":              schemaValue(localAccountUpdateRequestSchema()),
 				"SwitchTenantRequest":                    schemaValue(objectSchema("tenantId").WithProperty("tenantId", stringSchema("Target tenant id."))),
 				"Tenant":                                 schemaValue(tenantSchema()),
 				"TenantsResponse":                        schemaValue(tenantsResponseSchema()),
@@ -1449,6 +1465,7 @@ func baseOpenAPIDocument() *openapi3.T {
 				"SetupStatusResponse":                    schemaValue(setupStatusResponseSchema()),
 				"SetupTenantRequest":                     schemaValue(setupTenantRequestSchema()),
 				"SessionToken":                           schemaValue(sessionTokenSchema()),
+				"SessionIdentity":                        schemaValue(sessionIdentitySchema()),
 				"User":                                   schemaValue(userSchema()),
 				"UserDetailResponse":                     schemaValue(objectSchema("user").WithPropertyRef("user", schemaRef("User"))),
 				"UsersResponse":                          schemaValue(objectSchema("users").WithPropertyRef("users", arraySchemaRef("User"))),
@@ -3076,6 +3093,13 @@ func localLoginRequestSchema() *openapi3.Schema {
 		WithProperty("password", stringSchema("Local password."))
 }
 
+func localAccountUpdateRequestSchema() *openapi3.Schema {
+	return objectSchema("currentPassword", "username").
+		WithProperty("currentPassword", stringSchema("Current local password used to authorize this change.")).
+		WithProperty("username", stringSchema("Desired local username: 3-64 lowercase letters, digits, dot, underscore or dash.")).
+		WithProperty("newPassword", stringSchema("Optional new password, 12-128 characters. Empty keeps the current password."))
+}
+
 func tenantSchema() *openapi3.Schema {
 	return objectSchema("id", "name", "feishuAppId", "authProviders", "status", "sortOrder", "createdAt", "updatedAt").
 		WithProperty("id", stringSchema("Tenant id, lowercase letters, digits and dashes.")).
@@ -3131,15 +3155,22 @@ func setupTenantRequestSchema() *openapi3.Schema {
 func authSessionResponseSchema() *openapi3.Schema {
 	applicationPermissions := openapi3.NewObjectSchema().WithAdditionalProperties(permissionArraySchema("Permissions granted by application roles in this application."))
 	applicationPermissions.Description = "Permissions granted by application roles, keyed by application id. Tenant roles are not repeated here."
-	return objectSchema("platformAdmin", "roles", "permissions", "applicationPermissions", "user", "homeTenant", "activeTenant", "token").
+	return objectSchema("platformAdmin", "roles", "permissions", "applicationPermissions", "user", "identity", "homeTenant", "activeTenant", "token").
 		WithProperty("platformAdmin", boolSchema("Whether the user is SuperAdmin: every permission in every tenant, plus tenant:manage.")).
 		WithPropertyRef("roles", arraySchemaRef("SessionRole")).
 		WithProperty("permissions", permissionArraySchema("Permissions in the current tenant from tenant roles. Application permissions here apply to every application. All permissions for SuperAdmin.")).
 		WithProperty("applicationPermissions", applicationPermissions).
 		WithPropertyRef("user", schemaRef("User")).
+		WithPropertyRef("identity", schemaRef("SessionIdentity")).
 		WithPropertyRef("homeTenant", schemaRef("TenantSummary")).
 		WithPropertyRef("activeTenant", schemaRef("TenantSummary")).
 		WithPropertyRef("token", schemaRef("SessionToken"))
+}
+
+func sessionIdentitySchema() *openapi3.Schema {
+	return objectSchema("provider").
+		WithProperty("provider", enumStringSchema("Identity provider used for this session.", string(domain.IdentityProviderLocal), string(domain.IdentityProviderFeishu))).
+		WithProperty("username", stringSchema("Local username. Empty for non-local identities."))
 }
 
 func userSchema() *openapi3.Schema {

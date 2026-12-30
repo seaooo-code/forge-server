@@ -40,6 +40,7 @@ type authSessionResponse struct {
 	Permissions            []domain.Permission            `json:"permissions"`
 	ApplicationPermissions map[string][]domain.Permission `json:"applicationPermissions"`
 	User                   sessionUserResponse            `json:"user"`
+	Identity               sessionIdentityResponse        `json:"identity"`
 	HomeTenant             tenantSummaryResponse          `json:"homeTenant"`
 	ActiveTenant           tenantSummaryResponse          `json:"activeTenant"`
 	Token                  sessionTokenResponse           `json:"token"`
@@ -72,11 +73,22 @@ type localLoginRequest struct {
 	Password string `json:"password"`
 }
 
+type localAccountUpdateRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	Username        string `json:"username"`
+	NewPassword     string `json:"newPassword"`
+}
+
 type sessionUserResponse struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Email     string `json:"email"`
 	AvatarURL string `json:"avatarUrl"`
+}
+
+type sessionIdentityResponse struct {
+	Provider domain.IdentityProvider `json:"provider"`
+	Username string                  `json:"username,omitempty"`
 }
 
 type sessionTokenResponse struct {
@@ -96,6 +108,7 @@ func registerAuthRoutes(group *echo.Group, auth ConsoleAuthService, local LocalA
 	group.GET("/auth/tenants", handler.loginTenants)
 	localLimiter := middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{Rate: rate.Limit(1), Burst: 5}))
 	group.POST("/auth/local/login", handler.localLogin, localLimiter)
+	group.PATCH("/auth/local/account", handler.updateLocalAccount, localLimiter)
 	group.GET("/auth/feishu/authorize", handler.authorizeFeishu)
 	group.GET("/auth/feishu/callback", handler.callbackFeishu)
 	group.GET("/auth/session", handler.session)
@@ -135,6 +148,53 @@ func (h authHandler) localLogin(c echo.Context) error {
 	}
 	setConsoleSessionCookie(c, result, h.cookieSecure)
 	recordAuthAudit(c, h.audit, domain.AuditActionLogin, result, http.StatusOK)
+	return c.JSON(http.StatusOK, newAuthSessionResponse(result))
+}
+
+func (h authHandler) updateLocalAccount(c echo.Context) error {
+	if h.auth == nil || h.local == nil {
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "local auth unavailable"})
+	}
+	sessionToken, ok := consoleSessionToken(c)
+	if !ok {
+		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+	}
+	current, err := h.auth.GetSession(c.Request().Context(), sessionToken)
+	if err != nil {
+		return consoleSessionErrorResponse(c, err, h.cookieSecure)
+	}
+	var request localAccountUpdateRequest
+	if err := c.Bind(&request); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid local account input"})
+	}
+	result, err := h.local.UpdateAccount(c.Request().Context(), current, domain.LocalAccountUpdateInput{
+		CurrentPassword: request.CurrentPassword, Username: request.Username, NewPassword: request.NewPassword,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, domain.ErrInvalidCredentials):
+			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
+		case errors.Is(err, domain.ErrInvalidLocalAccountInput):
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid local account input"})
+		case errors.Is(err, domain.ErrLocalIdentityRequired):
+			return c.JSON(http.StatusConflict, map[string]string{"error": "local identity required"})
+		case errors.Is(err, domain.ErrLocalUsernameConflict):
+			return c.JSON(http.StatusConflict, map[string]string{"error": "local username conflict"})
+		case errors.Is(err, domain.ErrSessionNotFound), errors.Is(err, domain.ErrSessionExpired):
+			return consoleSessionErrorResponse(c, err, h.cookieSecure)
+		default:
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+		}
+	}
+	setConsoleSessionCookie(c, result, h.cookieSecure)
+	auditSession := result
+	auditSession.ActiveTenant = result.HomeTenant
+	if result.Identity.Subject != current.Identity.Subject {
+		recordAuthAudit(c, h.audit, domain.AuditActionUsernameUpdate, auditSession, http.StatusOK)
+	}
+	if request.NewPassword != "" {
+		recordAuthAudit(c, h.audit, domain.AuditActionPasswordUpdate, auditSession, http.StatusOK)
+	}
 	return c.JSON(http.StatusOK, newAuthSessionResponse(result))
 }
 
@@ -269,10 +329,15 @@ func (h authHandler) switchTenant(c echo.Context) error {
 }
 
 func newAuthSessionResponse(result domain.ConsoleSession) authSessionResponse {
+	identity := sessionIdentityResponse{Provider: result.Identity.Provider}
+	if result.Identity.Provider == domain.IdentityProviderLocal {
+		identity.Username = result.Identity.Subject
+	}
 	return authSessionResponse{
 		PlatformAdmin: result.PlatformAdmin, Roles: newSessionRoleResponses(result.Grants.TenantRoles),
 		Permissions: result.Grants.TenantPermissions(), ApplicationPermissions: result.Grants.ApplicationPermissions(),
 		User:         sessionUserResponse{ID: result.User.ID, Name: result.User.Name, Email: result.User.Email, AvatarURL: result.User.AvatarURL},
+		Identity:     identity,
 		HomeTenant:   tenantSummaryResponse{ID: result.HomeTenant.ID, Name: result.HomeTenant.Name},
 		ActiveTenant: tenantSummaryResponse{ID: result.ActiveTenant.ID, Name: result.ActiveTenant.Name},
 		Token: sessionTokenResponse{

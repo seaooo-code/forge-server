@@ -5,7 +5,8 @@
 ## 1. 记录范围
 
 - 控制台的所有写操作（`POST`、`PUT`、`PATCH`、`DELETE`）都记录，成功和失败都记。没有权限（403）、参数错误（400）、冲突（409）也记，方便查谁试过什么。
-- 登录、退出登录、切换租户由处理函数单独记录，动作分别是 `auth.login`、`auth.logout`、`auth.switch_tenant`。切换租户记在切换后的租户里。
+- 登录、退出登录、切换租户和本地账号修改由处理函数单独记录。用户名与密码修改分别记为 `auth.local_username_update`、`auth.local_password_update`；同时修改时写两条记录。切换租户记在切换后的租户里；账号修改记在账号所属租户里。
+- `forge-admin reset-local-password` 的应急密码重置记为 `auth.local_password_reset`，操作人显示为 `forge-admin`，目标账号放在资源字段中。审计记录不包含密码。
 - 一个读操作也记：GitHub App 安装回调（`GET /code-sources/github/install/callback`，动作 `code_source.github_install`），它会把安装写进代码源。
 - 不记录：
   - 只读的 `POST`：生成令牌预览（`/artifact-access-tokens/generate`）、适配器渲染预览、搜索飞书用户、测试存储连接。

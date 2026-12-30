@@ -1459,6 +1459,9 @@
           "homeTenant": {
             "$ref": "#/components/schemas/TenantSummary"
           },
+          "identity": {
+            "$ref": "#/components/schemas/SessionIdentity"
+          },
           "permissions": {
             "description": "Permissions in the current tenant from tenant roles. Application permissions here apply to every application. All permissions for SuperAdmin.",
             "items": {
@@ -1513,6 +1516,7 @@
           "permissions",
           "applicationPermissions",
           "user",
+          "identity",
           "homeTenant",
           "activeTenant",
           "token"
@@ -3789,6 +3793,27 @@
         },
         "required": [
           "accepted"
+        ],
+        "type": "object"
+      },
+      "LocalAccountUpdateRequest": {
+        "properties": {
+          "currentPassword": {
+            "description": "Current local password used to authorize this change.",
+            "type": "string"
+          },
+          "newPassword": {
+            "description": "Optional new password, 12-128 characters. Empty keeps the current password.",
+            "type": "string"
+          },
+          "username": {
+            "description": "Desired local username: 3-64 lowercase letters, digits, dot, underscore or dash.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "username"
         ],
         "type": "object"
       },
@@ -6114,6 +6139,26 @@
         },
         "required": [
           "roles"
+        ],
+        "type": "object"
+      },
+      "SessionIdentity": {
+        "properties": {
+          "provider": {
+            "description": "Identity provider used for this session.",
+            "enum": [
+              "local",
+              "feishu"
+            ],
+            "type": "string"
+          },
+          "username": {
+            "description": "Local username. Empty for non-local identities.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
         ],
         "type": "object"
       },
@@ -10670,6 +10715,98 @@
           }
         },
         "summary": "Complete Feishu OAuth authorization",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/local/account": {
+      "patch": {
+        "operationId": "updateLocalAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalAccountUpdateRequest"
+              }
+            }
+          },
+          "description": "Current password and desired local account fields. Empty newPassword keeps the current password.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            },
+            "description": "Local username or password updated; the current session is rotated and other sessions are revoked."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Username or new password is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The current password or session is invalid."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The session is not local, or the username is already used in this tenant."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many account update attempts."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local authentication is unavailable."
+          }
+        },
+        "summary": "Update the current local account",
         "tags": [
           "Auth"
         ]

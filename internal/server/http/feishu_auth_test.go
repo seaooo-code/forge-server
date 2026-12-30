@@ -99,8 +99,9 @@ func TestLocalLoginCreatesConsoleSession(t *testing.T) {
 	local := &fakeLocalAuthService{result: domain.ConsoleSession{
 		SessionToken: "local-session", ExpiresAt: time.Now().Add(time.Hour), PlatformAdmin: true,
 		User:         domain.User{ID: "user-local", Name: "管理员"},
+		Identity:     domain.UserIdentity{Provider: domain.IdentityProviderLocal, Subject: "admin"},
 		HomeTenant:   domain.TenantSummary{ID: "default", Name: "默认租户"},
-		ActiveTenant: domain.TenantSummary{ID: "default", Name: "默认租户"},
+		ActiveTenant: domain.TenantSummary{ID: "other", Name: "其他租户"},
 		Grants:       domain.NewGrants(true, nil), Token: domain.SessionTokenMeta{ExpiresIn: 3600},
 	}}
 	e := New(config.Config{}, Dependencies{LocalAuthService: local})
@@ -111,6 +112,9 @@ func TestLocalLoginCreatesConsoleSession(t *testing.T) {
 	if rec.Code != http.StatusOK || local.tenantID != "default" || local.username != "admin" {
 		t.Fatalf("expected local login, got %d %s local=%+v", rec.Code, rec.Body.String(), local)
 	}
+	if !strings.Contains(rec.Body.String(), `"identity":{"provider":"local","username":"admin"}`) {
+		t.Fatalf("expected local identity metadata, got %s", rec.Body.String())
+	}
 	foundCookie := false
 	for _, cookie := range rec.Result().Cookies() {
 		if cookie.Name == consoleSessionCookieName && cookie.Value == "local-session" {
@@ -119,6 +123,53 @@ func TestLocalLoginCreatesConsoleSession(t *testing.T) {
 	}
 	if !foundCookie {
 		t.Fatal("expected console session cookie")
+	}
+}
+
+func TestLocalAccountUpdateRotatesConsoleSessionCookie(t *testing.T) {
+	current := domain.ConsoleSession{
+		SessionToken: "current-session", ExpiresAt: time.Now().Add(time.Hour), PlatformAdmin: true,
+		User:         domain.User{ID: "user-local", Name: "管理员"},
+		Identity:     domain.UserIdentity{ID: "identity-local", Provider: domain.IdentityProviderLocal, Subject: "admin"},
+		HomeTenant:   domain.TenantSummary{ID: "default", Name: "默认租户"},
+		ActiveTenant: domain.TenantSummary{ID: "default", Name: "默认租户"},
+		Grants:       domain.NewGrants(true, nil), Token: domain.SessionTokenMeta{ExpiresIn: 3600},
+	}
+	auth := &fakeFeishuAuthService{result: current}
+	audit := &fakeAuditService{}
+	local := &fakeLocalAuthService{result: current}
+	local.result.SessionToken = "rotated-session"
+	local.result.Identity.Subject = "renamed.admin"
+	e := New(config.Config{}, Dependencies{AuthService: auth, LocalAuthService: local, AuditService: audit})
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/auth/local/account", strings.NewReader(`{"currentPassword":"password-long-enough","username":"renamed.admin","newPassword":"new-password-long-enough"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: consoleSessionCookieName, Value: "current-session"})
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if local.session.SessionToken != "current-session" || local.input.Username != "renamed.admin" || local.input.CurrentPassword != "password-long-enough" {
+		t.Fatalf("unexpected local account update: session=%+v input=%+v", local.session, local.input)
+	}
+	var rotated bool
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == consoleSessionCookieName && cookie.Value == "rotated-session" {
+			rotated = true
+		}
+	}
+	if !rotated {
+		t.Fatal("expected rotated console session cookie")
+	}
+	logs := audit.all()
+	if len(logs) != 2 || logs[0].Action != domain.AuditActionUsernameUpdate || logs[1].Action != domain.AuditActionPasswordUpdate {
+		t.Fatalf("unexpected account update audit actions: %+v", logs)
+	}
+	for _, log := range logs {
+		if log.TenantID != "default" || len(log.Request) != 0 {
+			t.Fatalf("unexpected account update audit log: %+v", log)
+		}
 	}
 }
 
@@ -340,12 +391,19 @@ type fakeLocalAuthService struct {
 	tenantID string
 	username string
 	password string
+	session  domain.ConsoleSession
+	input    domain.LocalAccountUpdateInput
 	result   domain.ConsoleSession
 	err      error
 }
 
 func (s *fakeLocalAuthService) Login(_ context.Context, tenantID string, username string, password string) (domain.ConsoleSession, error) {
 	s.tenantID, s.username, s.password = tenantID, username, password
+	return s.result, s.err
+}
+
+func (s *fakeLocalAuthService) UpdateAccount(_ context.Context, session domain.ConsoleSession, input domain.LocalAccountUpdateInput) (domain.ConsoleSession, error) {
+	s.session, s.input = session, input
 	return s.result, s.err
 }
 

@@ -129,6 +129,20 @@ docker build -f Dockerfile.xiaomi -t forge-server:xiaomi .
 - **租户之间完全隔离**：存储、环境、应用、模块、构建、发布、提测单、代码源、构建适配器、GitHub App、制品访问令牌都归属一个租户。租户内可以有同名环境（例如每个租户都有 `prod`）；应用 slug 全平台唯一，客户端拉包地址按 slug 找到应用后自动限定在它的租户内。
 - **角色**：`SuperAdmin` 是平台级角色，可以管理租户并切换进入任意租户；其他角色按租户或应用授权。
 - 本地身份的密码使用 Argon2id 哈希保存在 `local_credentials`，不会用 `FORGE_SECRET_KEY` 加密，也不会被接口返回。第一期只在首次初始化时创建本地管理员，普通本地用户管理后续实现。
+- 本地管理员可从控制台左下角用户菜单进入「账号设置」，验证当前密码后修改用户名或密码。保存会轮换当前会话，并撤销其他设备上的会话。
+- 如果忘记密码，在 Dokploy 对应 forge-server 容器的 Terminal 中执行以下命令。密码会通过 TTY 隐藏输入，不接受命令行密码参数；重置后该账号的全部会话失效：
+
+```bash
+/app/forge-admin reset-local-password --tenant <租户 ID> --username <用户名>
+```
+
+没有交互式 TTY 时，可以从标准输入提供两次密码。先用隐藏输入读入临时变量，避免密码进入 shell 历史：
+
+```bash
+read -s -p "New password: " FORGE_NEW_PASSWORD; printf '\n'
+printf '%s\n%s\n' "$FORGE_NEW_PASSWORD" "$FORGE_NEW_PASSWORD" | docker exec -i <forge-server-container> /app/forge-admin reset-local-password --tenant <租户 ID> --username <用户名>
+unset FORGE_NEW_PASSWORD
+```
 - 飞书是可选身份源。配置后登录页才显示飞书按钮；未配置飞书时，平台核心功能仍可运行。
 - 飞书 App Secret 用 `FORGE_SECRET_KEY` 加密存库，接口不返回。App ID 配置后不能修改。
 - 同一租户的账号互不相通：同一个人在不同租户下是两个用户，角色和应用成员要分别授予。通讯录搜索用当前登录用户自己的飞书 token，只能搜到自己所属租户的人；SuperAdmin 切换进其他租户时只能从该租户已有的用户里选。

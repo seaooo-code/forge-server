@@ -13,6 +13,7 @@ COPY . .
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
 RUN go build -trimpath -ldflags "-s -w" -o /out/forge-server ./cmd/forge-server \
     && go build -trimpath -ldflags "-s -w" -o /out/forge-migrate ./cmd/forge-migrate \
+    && go build -trimpath -ldflags "-s -w" -o /out/forge-admin ./cmd/forge-admin \
     && go build -trimpath -ldflags "-s -w" -o /out/forge-worker ./cmd/forge-worker
 
 # kc-password 是独立 module。tools/kc-password/go.sum 提交之前，用 go mod tidy 补全依赖校验和。
@@ -25,7 +26,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /out/forge-server /out/forge-migrate /out/forge-worker /out/kc-password /app/
+COPY --from=build /out/forge-server /out/forge-migrate /out/forge-admin /out/forge-worker /out/kc-password /app/
 COPY migrations/ /app/migrations/
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 USER work

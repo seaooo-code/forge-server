@@ -32,6 +32,8 @@
 - `users(id, tenant_id, name, email, avatar_url)`：用户只属于一个租户，ID 格式 `user-<16 位十六进制>`。
 - `user_identities(id, user_id, provider, issuer, subject, profile)`：`(provider, issuer, subject)` 唯一。本地身份使用 `provider=local`、租户 ID 作为 issuer、规范化用户名作为 subject；飞书身份使用 App ID 作为 issuer、open_id 作为 subject。
 - `local_credentials(identity_id, password_hash)`：只保存 Argon2id 密码哈希，通过身份外键与用户关联。
+- 本地用户可以在「账号设置」验证当前密码后修改用户名或密码。保存时轮换当前会话 token，并撤销该身份的其他会话。
+- 管理员忘记密码时，通过容器内的 `forge-admin reset-local-password` 应急重置；重置后该身份的全部会话失效。
 - 登录时按身份查用户，查不到就在租户下新建用户和身份。
 - 删除 `users` 上的 `feishu_*` 列、`department_ids` 列和 `feishu_users` 表。
 - 迁移时为现有用户重新生成 ID，并改写所有引用用户的外键列。
@@ -137,6 +139,7 @@ worker 领取构建、发布健康判定、拉包统计、构建日志清理都�
 
 - 顶栏显示当前租户；SuperAdmin 可以切换，切换后清空查询缓存并回到首页。
 - 「租户」页只有 SuperAdmin 能看到。飞书 App ID 和 App Secret 是可选字段，两项都留空时不启用飞书身份源。
+- 本地身份的用户菜单提供「账号设置」入口，支持修改用户名和密码；飞书身份继续由飞书管理登录信息。
 - 选人组件：选中通讯录里的人时先调用 `POST /feishu/users` 换成 Forge 用户 ID。SuperAdmin 进入其他租户时只能搜本地用户。
 - 角色名 `PlatformAdmin` 改为 `TenantAdmin`。
 

@@ -28,9 +28,12 @@ const (
 
 // 不经过通用写操作中间件、由处理函数直接记录的动作。
 const (
-	AuditActionLogin        = "auth.login"
-	AuditActionLogout       = "auth.logout"
-	AuditActionSwitchTenant = "auth.switch_tenant"
+	AuditActionLogin          = "auth.login"
+	AuditActionLogout         = "auth.logout"
+	AuditActionSwitchTenant   = "auth.switch_tenant"
+	AuditActionUsernameUpdate = "auth.local_username_update"
+	AuditActionPasswordUpdate = "auth.local_password_update"
+	AuditActionPasswordReset  = "auth.local_password_reset"
 )
 
 type AuditLog struct {

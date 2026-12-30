@@ -207,6 +207,7 @@ type ConsoleAuthService interface {
 
 type LocalAuthService interface {
 	Login(ctx context.Context, tenantID string, username string, password string) (domain.ConsoleSession, error)
+	UpdateAccount(ctx context.Context, session domain.ConsoleSession, input domain.LocalAccountUpdateInput) (domain.ConsoleSession, error)
 }
 
 type FeishuAuthService interface {

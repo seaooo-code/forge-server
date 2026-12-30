@@ -24,6 +24,13 @@ type PlatformSetupInput struct {
 	AdminPassword string
 }
 
+// LocalAccountUpdateInput 是本地身份修改自身登录信息时提交的字段。
+type LocalAccountUpdateInput struct {
+	CurrentPassword string
+	Username        string
+	NewPassword     string
+}
+
 // NormalizeLocalUsername 让本地用户名大小写不敏感。
 func NormalizeLocalUsername(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
