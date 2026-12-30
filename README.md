@@ -156,6 +156,16 @@ rn-bundles/{应用 slug}/{模块 id}/{环境 code}/{构建记录 ID}/{dist 内�
 
 构建失败时优先查看构建详情中的 `workerId` 和 `errorMessage`。clone 凭证由 worker 通过代码源连接动态申请，与平台“访问令牌”不是同一套凭证。
 
+## 公共 Quickstart 示例
+
+仓库提供不依赖私有包源和公司基础设施的最小 [Common/Feature Quickstart](examples/quickstart/README.md)。两个示例只使用公开 Alpine 镜像，并验证 Forge 产物契约、能力声明和 Common 依赖注入。安装 Docker 和 `jq` 后可直接运行：
+
+```bash
+./scripts/quickstart-examples-smoke.sh
+```
+
+完整的代码源、构建、发布、Manifest 和下载验证由 `forge-console/deploy/quickstart-smoke.sh` 执行。
+
 ## 鉴权边界
 
 | 请求类型 | 鉴权方式 |

@@ -66,6 +66,9 @@ jobs:
       - name: Build worker image
         run: docker build --file Dockerfile.worker --tag forge-worker:ci .
 
+      - name: Check public Quickstart examples
+        run: ./scripts/quickstart-examples-smoke.sh
+
       # 用 runner 的 Docker 验证 worker 镜像里的 git、docker CLI 和 buildx 能完成一次构建并导出产物。
       - name: Check Docker builds inside worker image
         run: ./scripts/worker-image-smoke.sh forge-worker:ci
