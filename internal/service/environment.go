@@ -100,7 +100,7 @@ func validateEnvironmentInput(input domain.EnvironmentInput) (domain.Environment
 
 func isValidEnvironmentIcon(icon string) bool {
 	switch icon {
-	case "server", "cloud", "laptop", "smartphone", "flask-conical", "rocket", "shield-check", "globe-2":
+	case "development", "integration", "test", "acceptance", "preview", "staging", "production", "sandbox":
 		return true
 	default:
 		return false

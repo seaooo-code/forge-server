@@ -3384,16 +3384,16 @@
             "type": "string"
           },
           "icon": {
-            "description": "Built-in environment icon.",
+            "description": "Built-in environment stage preset.",
             "enum": [
-              "server",
-              "cloud",
-              "laptop",
-              "smartphone",
-              "flask-conical",
-              "rocket",
-              "shield-check",
-              "globe-2"
+              "development",
+              "integration",
+              "test",
+              "acceptance",
+              "preview",
+              "staging",
+              "production",
+              "sandbox"
             ],
             "type": "string"
           },
@@ -3482,17 +3482,17 @@
             "type": "string"
           },
           "icon": {
-            "description": "Built-in environment icon. Defaults to server.",
+            "description": "Built-in environment stage preset. Defaults to development.",
             "enum": [
               "",
-              "server",
-              "cloud",
-              "laptop",
-              "smartphone",
-              "flask-conical",
-              "rocket",
-              "shield-check",
-              "globe-2"
+              "development",
+              "integration",
+              "test",
+              "acceptance",
+              "preview",
+              "staging",
+              "production",
+              "sandbox"
             ],
             "type": "string"
           },
@@ -3572,17 +3572,17 @@
             "type": "string"
           },
           "icon": {
-            "description": "Built-in environment icon. Defaults to server.",
+            "description": "Built-in environment stage preset. Defaults to development.",
             "enum": [
               "",
-              "server",
-              "cloud",
-              "laptop",
-              "smartphone",
-              "flask-conical",
-              "rocket",
-              "shield-check",
-              "globe-2"
+              "development",
+              "integration",
+              "test",
+              "acceptance",
+              "preview",
+              "staging",
+              "production",
+              "sandbox"
             ],
             "type": "string"
           },

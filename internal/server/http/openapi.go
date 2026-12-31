@@ -1668,7 +1668,7 @@ func environmentSchema() *openapi3.Schema {
 		WithProperty("name", stringSchema("Environment display name.")).
 		WithProperty("status", enumStringSchema("Environment status.", "healthy", "gray")).
 		WithProperty("tone", enumStringSchema("UI tone.", "amber", "blue", "emerald", "rose", "sky")).
-		WithProperty("icon", enumStringSchema("Built-in environment icon.", "server", "cloud", "laptop", "smartphone", "flask-conical", "rocket", "shield-check", "globe-2")).
+		WithProperty("icon", enumStringSchema("Built-in environment stage preset.", "development", "integration", "test", "acceptance", "preview", "staging", "production", "sandbox")).
 		WithProperty("description", stringSchema("Environment description.")).
 		WithProperty("storageConfigurationId", stringSchema("Linked storage configuration id.")).
 		WithProperty("storageConfigurationName", stringSchema("Linked storage configuration display name.")).
@@ -1684,7 +1684,7 @@ func environmentCreateRequestSchema() *openapi3.Schema {
 		WithProperty("name", stringSchema("Environment display name.")).
 		WithProperty("status", enumStringSchema("Environment status code.", "healthy", "gray")).
 		WithProperty("tone", enumStringSchema("UI tone.", "amber", "blue", "emerald", "rose", "sky")).
-		WithProperty("icon", enumStringSchema("Built-in environment icon. Defaults to server.", "", "server", "cloud", "laptop", "smartphone", "flask-conical", "rocket", "shield-check", "globe-2")).
+		WithProperty("icon", enumStringSchema("Built-in environment stage preset. Defaults to development.", "", "development", "integration", "test", "acceptance", "preview", "staging", "production", "sandbox")).
 		WithProperty("description", stringSchema("Environment description.")).
 		WithProperty("storageConfigurationId", stringSchema("Linked storage configuration id.")).
 		WithProperty("allowTestPlans", boolSchema("Whether test plans in this environment take effect in client manifest resolution. Defaults to false.")).

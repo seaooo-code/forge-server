@@ -58,7 +58,7 @@ func TestCreateEnvironment(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/environments", jsonBody(environmentRequest{
 		Code:                   "qa",
-		Icon:                   "rocket",
+		Icon:                   "test",
 		Name:                   "QA 环境",
 		Status:                 "healthy",
 		Tone:                   "blue",
@@ -77,8 +77,8 @@ func TestCreateEnvironment(t *testing.T) {
 	if service.lastCreateInput.StorageConfigurationID != "storage-qa" {
 		t.Fatalf("expected storage configuration id, got %q", service.lastCreateInput.StorageConfigurationID)
 	}
-	if service.lastCreateInput.Icon != "rocket" {
-		t.Fatalf("expected icon rocket, got %q", service.lastCreateInput.Icon)
+	if service.lastCreateInput.Icon != "test" {
+		t.Fatalf("expected icon test, got %q", service.lastCreateInput.Icon)
 	}
 
 	var response environmentDetailResponse
@@ -88,8 +88,8 @@ func TestCreateEnvironment(t *testing.T) {
 	if response.Environment.StorageConfigurationID != "storage-qa" {
 		t.Fatalf("expected storage configuration in response, got %#v", response.Environment)
 	}
-	if response.Environment.Icon != "rocket" {
-		t.Fatalf("expected icon rocket in response, got %q", response.Environment.Icon)
+	if response.Environment.Icon != "test" {
+		t.Fatalf("expected icon test in response, got %q", response.Environment.Icon)
 	}
 }
 
@@ -99,7 +99,7 @@ func TestUpdateEnvironment(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/environments/qa", jsonBody(environmentRequest{
 		Code:                   "qa",
-		Icon:                   "cloud",
+		Icon:                   "acceptance",
 		Name:                   "QA 验收环境",
 		Status:                 "gray",
 		Tone:                   "sky",
@@ -121,8 +121,8 @@ func TestUpdateEnvironment(t *testing.T) {
 	if service.lastUpdateInput.StorageConfigurationID != "storage-qa-2" {
 		t.Fatalf("expected storage configuration id, got %q", service.lastUpdateInput.StorageConfigurationID)
 	}
-	if service.lastUpdateInput.Icon != "cloud" {
-		t.Fatalf("expected icon cloud, got %q", service.lastUpdateInput.Icon)
+	if service.lastUpdateInput.Icon != "acceptance" {
+		t.Fatalf("expected icon acceptance, got %q", service.lastUpdateInput.Icon)
 	}
 
 	var response environmentDetailResponse
@@ -135,8 +135,8 @@ func TestUpdateEnvironment(t *testing.T) {
 	if response.Environment.StorageConfigurationID != "storage-qa-2" {
 		t.Fatalf("expected updated storage configuration, got %#v", response.Environment)
 	}
-	if response.Environment.Icon != "cloud" {
-		t.Fatalf("expected icon cloud in response, got %q", response.Environment.Icon)
+	if response.Environment.Icon != "acceptance" {
+		t.Fatalf("expected icon acceptance in response, got %q", response.Environment.Icon)
 	}
 }
 
@@ -192,8 +192,8 @@ func TestGetEnvironmentDetailDefaultsLegacyIcon(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if response.Environment.Icon != "server" {
-		t.Fatalf("expected legacy environment icon server, got %q", response.Environment.Icon)
+	if response.Environment.Icon != "development" {
+		t.Fatalf("expected legacy environment icon development, got %q", response.Environment.Icon)
 	}
 }
 

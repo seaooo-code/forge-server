@@ -15,7 +15,7 @@ type EnvironmentStatus string
 const (
 	EnvironmentStatusHealthy EnvironmentStatus = "healthy"
 	EnvironmentStatusGray    EnvironmentStatus = "gray"
-	DefaultEnvironmentIcon                     = "server"
+	DefaultEnvironmentIcon                     = "development"
 )
 
 type Environment struct {
