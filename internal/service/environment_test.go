@@ -91,6 +91,28 @@ func TestEnvironmentServiceRejectsUnknownIcon(t *testing.T) {
 	}
 }
 
+func TestEnvironmentServiceValidatesTone(t *testing.T) {
+	for _, tone := range append([]string{"red"}, domain.EnvironmentTones...) {
+		t.Run(tone, func(t *testing.T) {
+			repository := fakeEnvironmentRepository{
+				created: domain.Environment{Code: "qa"},
+			}
+			service := NewEnvironmentService(&repository)
+
+			_, err := service.CreateEnvironment(context.Background(), domain.EnvironmentInput{
+				Code:                   "qa",
+				Name:                   "QA 环境",
+				Status:                 domain.EnvironmentStatusHealthy,
+				Tone:                   tone,
+				StorageConfigurationID: "storage-qa",
+			})
+			if rejected := errors.Is(err, domain.ErrInvalidEnvironmentInput); rejected != (tone == "red") {
+				t.Fatalf("unexpected result for tone %q: %v", tone, err)
+			}
+		})
+	}
+}
+
 func TestEnvironmentServiceAcceptsEnvironmentStageIcons(t *testing.T) {
 	for _, icon := range []string{"development", "acceptance", "production"} {
 		t.Run(icon, func(t *testing.T) {

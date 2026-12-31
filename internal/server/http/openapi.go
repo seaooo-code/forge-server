@@ -1667,7 +1667,7 @@ func environmentSchema() *openapi3.Schema {
 		WithProperty("id", stringSchema("Environment id.")).
 		WithProperty("name", stringSchema("Environment display name.")).
 		WithProperty("status", enumStringSchema("Environment status.", "healthy", "gray")).
-		WithProperty("tone", enumStringSchema("UI tone.", "amber", "blue", "emerald", "rose", "sky")).
+		WithProperty("tone", enumStringSchema("UI tone.", domain.EnvironmentTones...)).
 		WithProperty("icon", enumStringSchema("Built-in environment stage preset.", "development", "integration", "test", "acceptance", "preview", "staging", "production", "sandbox")).
 		WithProperty("description", stringSchema("Environment description.")).
 		WithProperty("storageConfigurationId", stringSchema("Linked storage configuration id.")).
@@ -1683,7 +1683,7 @@ func environmentCreateRequestSchema() *openapi3.Schema {
 		WithProperty("code", stringSchema("Environment id.")).
 		WithProperty("name", stringSchema("Environment display name.")).
 		WithProperty("status", enumStringSchema("Environment status code.", "healthy", "gray")).
-		WithProperty("tone", enumStringSchema("UI tone.", "amber", "blue", "emerald", "rose", "sky")).
+		WithProperty("tone", enumStringSchema("UI tone.", domain.EnvironmentTones...)).
 		WithProperty("icon", enumStringSchema("Built-in environment stage preset. Defaults to development.", "", "development", "integration", "test", "acceptance", "preview", "staging", "production", "sandbox")).
 		WithProperty("description", stringSchema("Environment description.")).
 		WithProperty("storageConfigurationId", stringSchema("Linked storage configuration id.")).
