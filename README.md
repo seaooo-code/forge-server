@@ -166,6 +166,14 @@ rn-bundles/{应用 slug}/{模块 id}/{环境 code}/{构建记录 ID}/{dist 内�
 
 完整的代码源、构建、发布、Manifest 和下载验证由 `forge-console/deploy/quickstart-smoke.sh` 执行。
 
+真实 React Native 交付闭环由三个独立公开仓库覆盖：
+
+- [`forge-example-rn-common`](https://github.com/seaooo-code/forge-example-rn-common) 构建 Common 产物；
+- [`forge-example-rn-feature`](https://github.com/seaooo-code/forge-example-rn-feature) 验证 Common 依赖注入并构建 Feature；
+- [`forge-example-rn-client`](https://github.com/seaooo-code/forge-example-rn-client) 在 Android/iOS 验证 Manifest、验签、下载、切换、回滚、原生 runtime 加载和启动上报。
+
+从自托管部署、模块配置、构建发布到客户端运行和公网自动验收的完整步骤见 [`forge-console/docs/public-rn-example.md`](https://github.com/seaooo-code/forge-console/blob/main/docs/public-rn-example.md)。
+
 ## 鉴权边界
 
 | 请求类型 | 鉴权方式 |

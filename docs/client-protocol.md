@@ -1,5 +1,7 @@
 # 客户端协议 v1
 
+公开的 Android/iOS 参考实现位于 [`forge-example-rn-client`](https://github.com/seaooo-code/forge-example-rn-client)。完整的平台配置、Common/Feature 示例和验收流程见 [`forge-console/docs/public-rn-example.md`](https://github.com/seaooo-code/forge-console/blob/main/docs/public-rn-example.md)。协议文档定义服务端契约，参考客户端用于持续验证实现，不替代本文的兼容性约束。
+
 状态：已实现（2026-12-14）。迁移文件 `migrations/000018_client_protocol.sql`、`migrations/000019_artifact_patches.sql`。
 
 这份文档是客户端接入 Forge 的完整协议，客户端按它一次性实现。以后服务端再加能力，只要不改变这里约定的行为，客户端就不用再改。各项能力的服务端细节见文末链接。
