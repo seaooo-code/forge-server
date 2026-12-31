@@ -256,8 +256,18 @@ func New(cfg config.Config, deps Dependencies) *echo.Echo {
 		AllowCredentials: cfg.HTTP.CORSAllowCredentials,
 	}))
 	if cfg.Telemetry.Enabled {
-		e.Use(otelecho.Middleware(cfg.Telemetry.ServiceName))
-		e.Use(logHTTPExchanges(logglobal.Logger("forge-server/internal/server/http")))
+		// 健康检查和指标抓取是定时请求，不记录 span，避免淹没真实接口的耗时数据。
+		e.Use(otelecho.Middleware(cfg.Telemetry.ServiceName, otelecho.WithSkipper(func(c echo.Context) bool {
+			switch c.Path() {
+			case "/healthz", "/readyz", "/metrics":
+				return true
+			default:
+				return false
+			}
+		})))
+		if cfg.Telemetry.HTTPLogsEnabled {
+			e.Use(logHTTPExchanges(logglobal.Logger("forge-server/internal/server/http")))
+		}
 	}
 	e.Use(middleware.Logger())
 	e.Use(swallowWrittenResponseErrors)
