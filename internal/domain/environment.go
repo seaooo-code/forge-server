@@ -8,6 +8,8 @@ import (
 var (
 	ErrEnvironmentNotFound     = errors.New("environment not found")
 	ErrInvalidEnvironmentInput = errors.New("invalid environment request")
+	// ErrEnvironmentOrderOutdated 表示提交的顺序和现有环境对不上：调整期间有人增加了环境。
+	ErrEnvironmentOrderOutdated = errors.New("environment order outdated")
 )
 
 type EnvironmentStatus string

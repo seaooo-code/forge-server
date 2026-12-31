@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -140,6 +141,48 @@ func TestUpdateEnvironment(t *testing.T) {
 	}
 }
 
+func TestReorderEnvironments(t *testing.T) {
+	service := fakeEnvironmentService{environments: testEnvironments()}
+	e := newAuthorizedTestServer(Dependencies{EnvironmentService: &service})
+	reorder := func(codes ...string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/environments/order", jsonBody(environmentOrderRequest{Codes: codes}))
+		req.Header.Set("Content-Type", "application/json")
+		addTestConsoleSession(req)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := reorder("prod-cn", "qa")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rec.Code, rec.Body.String())
+	}
+	var response environmentsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(response.Environments) != 2 || response.Environments[0].ID != "prod-cn" || response.Environments[1].ID != "qa" {
+		t.Fatalf("expected environments in the new order, got %#v", response.Environments)
+	}
+
+	if rec := reorder("prod-cn"); rec.Code != http.StatusConflict {
+		t.Fatalf("expected status %d for outdated order, got %d: %s", http.StatusConflict, rec.Code, rec.Body.String())
+	}
+}
+
+func TestReorderEnvironmentsRequiresPermission(t *testing.T) {
+	service := fakeEnvironmentService{environments: testEnvironments()}
+	e := New(config.Config{}, Dependencies{EnvironmentService: &service})
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/environments/order", jsonBody(environmentOrderRequest{Codes: []string{"prod-cn", "qa"}}))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code < http.StatusBadRequest || service.environments[0].Code != "qa" {
+		t.Fatalf("expected request without permission to be rejected, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestGetEnvironmentDetail(t *testing.T) {
 	e := New(config.Config{}, Dependencies{
 		EnvironmentService: &fakeEnvironmentService{
@@ -263,6 +306,16 @@ func (s *fakeEnvironmentService) UpdateEnvironment(_ context.Context, code strin
 	environment.StorageConfigurationID = input.StorageConfigurationID
 	environment.StorageConfigurationName = "QA 灰度 OSS"
 	return environment, nil
+}
+
+func (s *fakeEnvironmentService) ReorderEnvironments(_ context.Context, codes []string) ([]domain.Environment, error) {
+	if len(codes) != len(s.environments) {
+		return nil, domain.ErrEnvironmentOrderOutdated
+	}
+	slices.SortFunc(s.environments, func(a, b domain.Environment) int {
+		return slices.Index(codes, a.Code) - slices.Index(codes, b.Code)
+	})
+	return s.environments, nil
 }
 
 func testEnvironments() []domain.Environment {

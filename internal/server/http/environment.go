@@ -37,6 +37,10 @@ type environmentRequest struct {
 	Tone                   string `json:"tone"`
 }
 
+type environmentOrderRequest struct {
+	Codes []string `json:"codes"`
+}
+
 type environmentResponse struct {
 	AllowTestPlans           bool   `json:"allowTestPlans"`
 	DefaultUpdateMode        string `json:"defaultUpdateMode"`
@@ -57,6 +61,7 @@ func registerEnvironmentRoutes(group *echo.Group, service EnvironmentService, au
 
 	group.GET("/environments", handler.list)
 	group.POST("/environments", handler.create)
+	group.PUT("/environments/order", handler.reorder)
 	group.GET("/environments/:code", handler.detail)
 	group.PATCH("/environments/:code", handler.update)
 }
@@ -71,14 +76,7 @@ func (h environmentHandler) list(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 	}
 
-	response := environmentsResponse{
-		Environments: make([]environmentResponse, 0, len(environments)),
-	}
-	for _, environment := range environments {
-		response.Environments = append(response.Environments, newEnvironmentResponse(environment))
-	}
-
-	return c.JSON(http.StatusOK, response)
+	return c.JSON(http.StatusOK, newEnvironmentsResponse(environments))
 }
 
 func (h environmentHandler) create(c echo.Context) error {
@@ -136,6 +134,27 @@ func (h environmentHandler) update(c echo.Context) error {
 	return c.JSON(http.StatusOK, newEnvironmentDetailResponse(environment))
 }
 
+func (h environmentHandler) reorder(c echo.Context) error {
+	if h.service == nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "environment service unavailable"})
+	}
+
+	var request environmentOrderRequest
+	if err := c.Bind(&request); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid environment request"})
+	}
+	if err := authorizeCurrentUser(c, h.authService, domain.PermissionEnvironmentManage, domain.AuthorizationResource{}); err != nil {
+		return err
+	}
+
+	environments, err := h.service.ReorderEnvironments(c.Request().Context(), request.Codes)
+	if err != nil {
+		return environmentErrorResponse(c, err)
+	}
+
+	return c.JSON(http.StatusOK, newEnvironmentsResponse(environments))
+}
+
 func bindEnvironmentRequest(c echo.Context) (domain.EnvironmentInput, bool) {
 	var request environmentRequest
 	if err := c.Bind(&request); err != nil {
@@ -162,6 +181,8 @@ func environmentErrorResponse(c echo.Context, err error) error {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "environment not found"})
 	case errors.Is(err, domain.ErrInvalidEnvironmentInput):
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid environment request"})
+	case errors.Is(err, domain.ErrEnvironmentOrderOutdated):
+		return c.JSON(http.StatusConflict, map[string]string{"error": "environment order outdated"})
 	case errors.Is(err, domain.ErrStorageConfigurationNotFound):
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "storage configuration not found"})
 	case errors.Is(err, domain.ErrForbidden):
@@ -169,6 +190,16 @@ func environmentErrorResponse(c echo.Context, err error) error {
 	default:
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 	}
+}
+
+func newEnvironmentsResponse(environments []domain.Environment) environmentsResponse {
+	response := environmentsResponse{
+		Environments: make([]environmentResponse, 0, len(environments)),
+	}
+	for _, environment := range environments {
+		response.Environments = append(response.Environments, newEnvironmentResponse(environment))
+	}
+	return response
 }
 
 func newEnvironmentResponse(environment domain.Environment) environmentResponse {

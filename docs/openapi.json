@@ -3562,6 +3562,21 @@
         ],
         "type": "object"
       },
+      "EnvironmentOrderRequest": {
+        "properties": {
+          "codes": {
+            "description": "Ids of all environments of the tenant in display order, without duplicates.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "codes"
+        ],
+        "type": "object"
+      },
       "EnvironmentUpdateRequest": {
         "properties": {
           "allowTestPlans": {
@@ -13690,6 +13705,78 @@
           }
         },
         "summary": "Create environment",
+        "tags": [
+          "Environments"
+        ]
+      }
+    },
+    "/api/v1/environments/order": {
+      "put": {
+        "operationId": "reorderEnvironments",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentOrderRequest"
+              }
+            }
+          },
+          "description": "Environment order payload.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentsResponse"
+                }
+              }
+            },
+            "description": "Environment list in the new order."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid environment request."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Current user cannot manage environments."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "error is \"environment order outdated\": codes is not exactly the current set of environments."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error."
+          }
+        },
+        "summary": "Reorder environments",
         "tags": [
           "Environments"
         ]

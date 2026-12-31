@@ -164,6 +164,7 @@ type EnvironmentService interface {
 	CreateEnvironment(ctx context.Context, input domain.EnvironmentInput) (domain.Environment, error)
 	GetEnvironmentDetail(ctx context.Context, code string) (domain.Environment, error)
 	ListEnvironments(ctx context.Context) ([]domain.Environment, error)
+	ReorderEnvironments(ctx context.Context, codes []string) ([]domain.Environment, error)
 	UpdateEnvironment(ctx context.Context, code string, input domain.EnvironmentInput) (domain.Environment, error)
 }
 

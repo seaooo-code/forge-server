@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"forge-server/internal/domain"
@@ -207,6 +208,28 @@ func TestEnvironmentServiceReturnsEnvironmentDetail(t *testing.T) {
 	}
 }
 
+func TestEnvironmentServiceReordersEnvironments(t *testing.T) {
+	repository := fakeEnvironmentRepository{}
+	service := NewEnvironmentService(&repository)
+
+	if _, err := service.ReorderEnvironments(context.Background(), []string{"prod", "qa"}); err != nil {
+		t.Fatalf("reorder environments: %v", err)
+	}
+	if !slices.Equal(repository.lastOrder, []string{"prod", "qa"}) {
+		t.Fatalf("expected order to be saved, got %v", repository.lastOrder)
+	}
+
+	repository.lastOrder = nil
+	for _, codes := range [][]string{nil, {"qa", "qa"}, {"qa", ""}} {
+		if _, err := service.ReorderEnvironments(context.Background(), codes); !errors.Is(err, domain.ErrInvalidEnvironmentInput) {
+			t.Fatalf("expected %v to be rejected, got %v", codes, err)
+		}
+	}
+	if repository.lastOrder != nil {
+		t.Fatalf("expected repository not to be called, got %v", repository.lastOrder)
+	}
+}
+
 type fakeEnvironmentRepository struct {
 	created         domain.Environment
 	detail          domain.Environment
@@ -214,6 +237,7 @@ type fakeEnvironmentRepository struct {
 	lastCreateInput domain.EnvironmentInput
 	lastUpdateCode  string
 	lastUpdateInput domain.EnvironmentInput
+	lastOrder       []string
 	createCalls     int
 	detailCalls     int
 	updateCalls     int
@@ -239,4 +263,9 @@ func (r *fakeEnvironmentRepository) UpdateEnvironment(_ context.Context, code st
 	r.lastUpdateCode = code
 	r.lastUpdateInput = input
 	return r.updated, nil
+}
+
+func (r *fakeEnvironmentRepository) ReorderEnvironments(_ context.Context, codes []string) error {
+	r.lastOrder = codes
+	return nil
 }
