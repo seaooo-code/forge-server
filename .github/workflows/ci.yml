@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   pull_request:
 
 permissions:
@@ -29,6 +31,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+
+      - name: Validate release metadata
+        if: ${{ github.ref_type == 'tag' }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -f "docs/releases/$GITHUB_REF_NAME.md"
 
       - name: Check formatting
         run: |
@@ -75,7 +83,7 @@ jobs:
 
   publish:
     name: Publish images (${{ matrix.arch }})
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     needs: [quality, container]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -107,10 +115,14 @@ jobs:
       - name: Build and push
         run: |
           docker build --file Dockerfile --tag "$REGISTRY/forge-server:$IMAGE_TAG" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" .
           docker push "$REGISTRY/forge-server:$IMAGE_TAG"
           docker build --file Dockerfile.worker --tag "$REGISTRY/forge-worker:$IMAGE_TAG" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" .
           docker push "$REGISTRY/forge-worker:$IMAGE_TAG"
 
   publish-manifest:
@@ -128,18 +140,50 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      - name: Create main and sha tags
+      - name: Create public image tags
         run: |
           for image in forge-server forge-worker; do
+            tags=(--tag "$REGISTRY/$image:sha-$GITHUB_SHA")
+            if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+              tags+=(--tag "$REGISTRY/$image:main")
+            elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              tags+=(--tag "$REGISTRY/$image:$GITHUB_REF_NAME")
+            else
+              echo "Unsupported publish ref: $GITHUB_REF" >&2
+              exit 1
+            fi
             docker buildx imagetools create \
-              --tag "$REGISTRY/$image:main" \
-              --tag "$REGISTRY/$image:sha-$GITHUB_SHA" \
+              "${tags[@]}" \
               "$REGISTRY/$image:sha-$GITHUB_SHA-amd64" \
               "$REGISTRY/$image:sha-$GITHUB_SHA-arm64"
           done
 
+  release:
+    name: GitHub Release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: publish-manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag \
+            --title "Forge Server $GITHUB_REF_NAME" \
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+
   deploy:
     name: Deploy to Dokploy
+    if: ${{ github.ref == 'refs/heads/main' }}
     needs: publish-manifest
     runs-on: ubuntu-latest
     timeout-minutes: 10
