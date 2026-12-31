@@ -28,6 +28,7 @@ func TestIntegrationCreateModuleWithBuildVariables(t *testing.T) {
 		return domain.ModuleInput{
 			ApplicationID:  applicationID,
 			CommonModuleID: commonModuleID,
+			Description:    "业务模块 " + id,
 			ID:             id,
 			Kind:           domain.ModuleKindFeature,
 			Name:           id,
@@ -48,12 +49,22 @@ func TestIntegrationCreateModuleWithBuildVariables(t *testing.T) {
 	}
 
 	created := commonModuleID + "-with-vars"
-	if _, err := modules.CreateModule(ctx, featureInput(created,
+	createdModule, err := modules.CreateModule(ctx, featureInput(created,
 		variable("YRN_KIND", "enc:business", "", false),
 		variable("YRN_KIND", "enc:common", environment, false),
 		variable("NPM_TOKEN", "enc:token", "", true),
-	)); err != nil {
+	))
+	if err != nil {
 		t.Fatalf("create module with build variables: %v", err)
+	}
+	if createdModule.Description != "业务模块 "+created {
+		t.Fatalf("unexpected module description %q", createdModule.Description)
+	}
+	updateInput := featureInput("")
+	updateInput.Description = "更新后的业务模块"
+	updatedModule, err := modules.UpdateModule(ctx, created, updateInput)
+	if err != nil || updatedModule.Description != updateInput.Description {
+		t.Fatalf("update module description: module=%#v err=%v", updatedModule, err)
 	}
 	saved, err := NewBuildVariableRepository(pool).ListModuleBuildVariables(ctx, created)
 	if err != nil {

@@ -44,6 +44,7 @@ func (r *ModuleRepository) ListModules(ctx context.Context, filters domain.Modul
 				$4 = ''
 				or m.id ilike '%' || $4 || '%'
 				or m.name ilike '%' || $4 || '%'
+				or m.description ilike '%' || $4 || '%'
 				or m.repository_full_name ilike '%' || $4 || '%'
 				or a.name ilike '%' || $4 || '%'
 				or cm.name ilike '%' || $4 || '%'
@@ -89,6 +90,7 @@ func (r *ModuleRepository) moduleSummary(ctx context.Context, tenantID string, f
 				$4 = ''
 				or m.id ilike '%' || $4 || '%'
 				or m.name ilike '%' || $4 || '%'
+				or m.description ilike '%' || $4 || '%'
 				or m.repository_full_name ilike '%' || $4 || '%'
 				or a.name ilike '%' || $4 || '%'
 				or cm.name ilike '%' || $4 || '%'
@@ -154,11 +156,12 @@ func (r *ModuleRepository) CreateModule(ctx context.Context, input domain.Module
 			build_adapter_params,
 			ci_job,
 			ci_artifact_path,
+			description,
 			tenant_id,
 			sort_order
 		) values (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21, $22,
-			coalesce((select max(sort_order) + 10 from modules where tenant_id = $22), 10)
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21, $22, $23,
+			coalesce((select max(sort_order) + 10 from modules where tenant_id = $23), 10)
 		)
 	`, append(moduleWriteArgs(input.ID, input, autoBuildEnvironmentID), tenantID)...); err != nil {
 		if isUniqueViolation(err) {
@@ -277,6 +280,7 @@ func (r *ModuleRepository) UpdateModule(ctx context.Context, id string, input do
 			build_adapter_params = $19::jsonb,
 			ci_job = $20,
 			ci_artifact_path = $21,
+			description = $22,
 			updated_at = now()
 		where id = $1
 	`, moduleWriteArgs(id, input, autoBuildEnvironmentID)...); err != nil {
@@ -365,6 +369,7 @@ func moduleSelectSQL() string {
 		select
 			m.id,
 			m.name,
+			m.description,
 			m.kind,
 			m.common_module_id,
 			cm.name as common_module_name,
@@ -412,6 +417,7 @@ func scanModule(row moduleRow) (domain.Module, error) {
 	if err := row.Scan(
 		&module.ID,
 		&module.Name,
+		&module.Description,
 		&module.Kind,
 		&commonModuleID,
 		&commonModuleName,
@@ -461,7 +467,7 @@ func scanModule(row moduleRow) (domain.Module, error) {
 	return module, nil
 }
 
-// moduleWriteArgs 按 insert / update 共用的占位符顺序（$1-$21）组织参数。autoBuildEnvironmentID 已在租户内解析。
+// moduleWriteArgs 按 insert / update 共用的占位符顺序（$1-$22）组织参数。autoBuildEnvironmentID 已在租户内解析。
 func moduleWriteArgs(id string, input domain.ModuleInput, autoBuildEnvironmentID *string) []any {
 	buildMode := input.BuildConfig.BuildMode
 	if buildMode == "" {
@@ -503,6 +509,7 @@ func moduleWriteArgs(id string, input domain.ModuleInput, autoBuildEnvironmentID
 		string(buildAdapterParamsJSON),
 		input.BuildConfig.CIJob,
 		input.BuildConfig.CIArtifactPath,
+		input.Description,
 	}
 }
 

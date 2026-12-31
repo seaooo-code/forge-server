@@ -3383,6 +3383,20 @@
             "description": "Environment description.",
             "type": "string"
           },
+          "icon": {
+            "description": "Built-in environment icon.",
+            "enum": [
+              "server",
+              "cloud",
+              "laptop",
+              "smartphone",
+              "flask-conical",
+              "rocket",
+              "shield-check",
+              "globe-2"
+            ],
+            "type": "string"
+          },
           "id": {
             "description": "Environment id.",
             "type": "string"
@@ -3433,6 +3447,7 @@
           "name",
           "status",
           "tone",
+          "icon",
           "description",
           "storageConfigurationId",
           "storageConfigurationName",
@@ -3464,6 +3479,21 @@
           },
           "description": {
             "description": "Environment description.",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Built-in environment icon. Defaults to server.",
+            "enum": [
+              "",
+              "server",
+              "cloud",
+              "laptop",
+              "smartphone",
+              "flask-conical",
+              "rocket",
+              "shield-check",
+              "globe-2"
+            ],
             "type": "string"
           },
           "name": {
@@ -3539,6 +3569,21 @@
           },
           "description": {
             "description": "Environment description.",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Built-in environment icon. Defaults to server.",
+            "enum": [
+              "",
+              "server",
+              "cloud",
+              "laptop",
+              "smartphone",
+              "flask-conical",
+              "rocket",
+              "shield-check",
+              "globe-2"
+            ],
             "type": "string"
           },
           "name": {
@@ -3925,6 +3970,10 @@
             "description": "Repository default branch.",
             "type": "string"
           },
+          "description": {
+            "description": "Optional module description.",
+            "type": "string"
+          },
           "id": {
             "description": "Module id.",
             "type": "string"
@@ -3994,6 +4043,7 @@
         "required": [
           "id",
           "name",
+          "description",
           "kind",
           "applicationId",
           "applicationName",
@@ -4121,6 +4171,10 @@
             "description": "Required for Feature modules. Must point to a Common module of the same application.",
             "type": "string"
           },
+          "description": {
+            "description": "Optional module description.",
+            "type": "string"
+          },
           "id": {
             "description": "Immutable module id.",
             "type": "string"
@@ -4219,6 +4273,10 @@
           },
           "commonModuleId": {
             "description": "Required for Feature modules. Must point to a Common module of the same application.",
+            "type": "string"
+          },
+          "description": {
+            "description": "Optional module description.",
             "type": "string"
           },
           "kind": {

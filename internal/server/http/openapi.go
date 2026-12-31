@@ -1655,6 +1655,7 @@ func environmentSchema() *openapi3.Schema {
 		"name",
 		"status",
 		"tone",
+		"icon",
 		"description",
 		"storageConfigurationId",
 		"storageConfigurationName",
@@ -1667,6 +1668,7 @@ func environmentSchema() *openapi3.Schema {
 		WithProperty("name", stringSchema("Environment display name.")).
 		WithProperty("status", enumStringSchema("Environment status.", "healthy", "gray")).
 		WithProperty("tone", enumStringSchema("UI tone.", "amber", "blue", "emerald", "rose", "sky")).
+		WithProperty("icon", enumStringSchema("Built-in environment icon.", "server", "cloud", "laptop", "smartphone", "flask-conical", "rocket", "shield-check", "globe-2")).
 		WithProperty("description", stringSchema("Environment description.")).
 		WithProperty("storageConfigurationId", stringSchema("Linked storage configuration id.")).
 		WithProperty("storageConfigurationName", stringSchema("Linked storage configuration display name.")).
@@ -1682,6 +1684,7 @@ func environmentCreateRequestSchema() *openapi3.Schema {
 		WithProperty("name", stringSchema("Environment display name.")).
 		WithProperty("status", enumStringSchema("Environment status code.", "healthy", "gray")).
 		WithProperty("tone", enumStringSchema("UI tone.", "amber", "blue", "emerald", "rose", "sky")).
+		WithProperty("icon", enumStringSchema("Built-in environment icon. Defaults to server.", "", "server", "cloud", "laptop", "smartphone", "flask-conical", "rocket", "shield-check", "globe-2")).
 		WithProperty("description", stringSchema("Environment description.")).
 		WithProperty("storageConfigurationId", stringSchema("Linked storage configuration id.")).
 		WithProperty("allowTestPlans", boolSchema("Whether test plans in this environment take effect in client manifest resolution. Defaults to false.")).
@@ -2369,6 +2372,7 @@ func moduleSchema() *openapi3.Schema {
 	return objectSchema(
 		"id",
 		"name",
+		"description",
 		"kind",
 		"applicationId",
 		"applicationName",
@@ -2389,6 +2393,7 @@ func moduleSchema() *openapi3.Schema {
 		WithProperty("applicationSlug", stringSchema("Linked application slug.")).
 		WithProperty("createdAt", dateTimeSchema("Module creation time.")).
 		WithProperty("defaultBranch", stringSchema("Repository default branch.")).
+		WithProperty("description", stringSchema("Optional module description.")).
 		WithProperty("id", stringSchema("Module id.")).
 		WithProperty("kind", enumStringSchema("Module kind.", "Common", "Feature")).
 		WithProperty("commonModuleId", stringSchema("Common module id for feature modules.")).
@@ -2421,6 +2426,7 @@ func moduleRequestSchema(includeID bool) *openapi3.Schema {
 	schema := objectSchema(required...).
 		WithProperty("applicationId", stringSchema("Linked application id.")).
 		WithProperty("commonModuleId", stringSchema("Required for Feature modules. Must point to a Common module of the same application.")).
+		WithProperty("description", stringSchema("Optional module description.")).
 		WithProperty("kind", enumStringSchema("Module kind.", "Common", "Feature")).
 		WithProperty("name", stringSchema("Module display name.")).
 		WithProperty("ownerUserId", stringSchema("Module owner user id of the current tenant.")).

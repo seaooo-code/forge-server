@@ -293,6 +293,7 @@ func validateModuleInput(input domain.ModuleInput, requireID bool, defaultDocker
 	normalized := domain.ModuleInput{
 		ApplicationID:  strings.TrimSpace(input.ApplicationID),
 		CommonModuleID: strings.TrimSpace(input.CommonModuleID),
+		Description:    strings.TrimSpace(input.Description),
 		ID:             strings.TrimSpace(input.ID),
 		Kind:           input.Kind,
 		Name:           strings.TrimSpace(input.Name),

@@ -124,6 +124,20 @@ func TestModuleServiceRejectsIDChangeOnUpdate(t *testing.T) {
 	}
 }
 
+func TestModuleServiceNormalizesDescription(t *testing.T) {
+	repository := fakeModuleRepository{}
+	service := newTestModuleService(&repository)
+
+	input := validModuleInput("module-profile")
+	input.Description = "  用户资料业务模块  "
+	if _, err := service.CreateModule(context.Background(), input); err != nil {
+		t.Fatalf("create module: %v", err)
+	}
+	if repository.lastCreateInput.Description != "用户资料业务模块" {
+		t.Fatalf("expected trimmed description, got %q", repository.lastCreateInput.Description)
+	}
+}
+
 func TestModuleServiceReturnsSummary(t *testing.T) {
 	repository := fakeModuleRepository{
 		modules: []domain.Module{

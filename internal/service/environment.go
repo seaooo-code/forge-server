@@ -64,6 +64,7 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, code string,
 func validateEnvironmentInput(input domain.EnvironmentInput) (domain.EnvironmentInput, error) {
 	normalized := domain.EnvironmentInput{
 		Code:                   strings.TrimSpace(input.Code),
+		Icon:                   strings.TrimSpace(input.Icon),
 		Name:                   strings.TrimSpace(input.Name),
 		Status:                 input.Status,
 		Tone:                   strings.TrimSpace(input.Tone),
@@ -76,6 +77,9 @@ func validateEnvironmentInput(input domain.EnvironmentInput) (domain.Environment
 	if normalized.Status == "" {
 		normalized.Status = domain.EnvironmentStatusHealthy
 	}
+	if normalized.Icon == "" {
+		normalized.Icon = domain.DefaultEnvironmentIcon
+	}
 	if normalized.DefaultUpdateMode == "" {
 		normalized.DefaultUpdateMode = domain.UpdateModeNextLaunch
 	}
@@ -86,11 +90,21 @@ func validateEnvironmentInput(input domain.EnvironmentInput) (domain.Environment
 		!isValidEnvironmentCode(normalized.Code) ||
 		!domain.IsValidEnvironmentStatus(normalized.Status) ||
 		!domain.IsValidUpdateMode(normalized.DefaultUpdateMode) ||
+		!isValidEnvironmentIcon(normalized.Icon) ||
 		!isValidEnvironmentTone(normalized.Tone) {
 		return domain.EnvironmentInput{}, domain.ErrInvalidEnvironmentInput
 	}
 
 	return normalized, nil
+}
+
+func isValidEnvironmentIcon(icon string) bool {
+	switch icon {
+	case "server", "cloud", "laptop", "smartphone", "flask-conical", "rocket", "shield-check", "globe-2":
+		return true
+	default:
+		return false
+	}
 }
 
 func isValidEnvironmentCode(code string) bool {

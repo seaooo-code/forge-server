@@ -42,6 +42,9 @@ func TestEnvironmentServiceCreatesEnvironment(t *testing.T) {
 	if repository.lastCreateInput.Code != "qa" {
 		t.Fatalf("expected trimmed code, got %q", repository.lastCreateInput.Code)
 	}
+	if repository.lastCreateInput.Icon != domain.DefaultEnvironmentIcon {
+		t.Fatalf("expected default icon %q, got %q", domain.DefaultEnvironmentIcon, repository.lastCreateInput.Icon)
+	}
 	if repository.lastCreateInput.Status != domain.EnvironmentStatusHealthy {
 		t.Fatalf("expected normalized status, got %q", repository.lastCreateInput.Status)
 	}
@@ -59,6 +62,26 @@ func TestEnvironmentServiceRequiresStorageConfiguration(t *testing.T) {
 		Name:   "QA 环境",
 		Status: domain.EnvironmentStatusHealthy,
 		Tone:   "blue",
+	})
+	if !errors.Is(err, domain.ErrInvalidEnvironmentInput) {
+		t.Fatalf("expected invalid environment input, got %v", err)
+	}
+	if repository.createCalls != 0 {
+		t.Fatalf("expected repository not to be called, got %d calls", repository.createCalls)
+	}
+}
+
+func TestEnvironmentServiceRejectsUnknownIcon(t *testing.T) {
+	repository := fakeEnvironmentRepository{}
+	service := NewEnvironmentService(&repository)
+
+	_, err := service.CreateEnvironment(context.Background(), domain.EnvironmentInput{
+		Code:                   "qa",
+		Icon:                   "custom-svg",
+		Name:                   "QA 环境",
+		Status:                 domain.EnvironmentStatusHealthy,
+		Tone:                   "blue",
+		StorageConfigurationID: "storage-qa",
 	})
 	if !errors.Is(err, domain.ErrInvalidEnvironmentInput) {
 		t.Fatalf("expected invalid environment input, got %v", err)

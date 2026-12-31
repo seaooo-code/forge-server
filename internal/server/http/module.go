@@ -34,6 +34,7 @@ type moduleResponse struct {
 	CodeSourceConnectionName string                    `json:"codeSourceConnectionName"`
 	CreatedAt                string                    `json:"createdAt"`
 	DefaultBranch            string                    `json:"defaultBranch"`
+	Description              string                    `json:"description"`
 	ID                       string                    `json:"id"`
 	Kind                     string                    `json:"kind"`
 	CommonModuleID           string                    `json:"commonModuleId"`
@@ -117,6 +118,7 @@ type moduleSummaryResponse struct {
 type moduleRequest struct {
 	ApplicationID  string                   `json:"applicationId"`
 	CommonModuleID string                   `json:"commonModuleId"`
+	Description    string                   `json:"description"`
 	ID             string                   `json:"id"`
 	Kind           domain.ModuleKind        `json:"kind"`
 	Name           string                   `json:"name"`
@@ -344,6 +346,7 @@ func bindModuleRequest(c echo.Context, includeID bool) (domain.ModuleInput, bool
 	input := domain.ModuleInput{
 		ApplicationID:  request.ApplicationID,
 		CommonModuleID: request.CommonModuleID,
+		Description:    request.Description,
 		Kind:           request.Kind,
 		Name:           request.Name,
 		OwnerUserID:    request.OwnerUserID,
@@ -443,6 +446,7 @@ func newModuleResponse(module domain.Module) moduleResponse {
 		CodeSourceConnectionName: module.ConnectionName,
 		CreatedAt:                formatTime(module.CreatedAt),
 		DefaultBranch:            module.Repository.DefaultBranch,
+		Description:              module.Description,
 		ID:                       module.ID,
 		Kind:                     string(module.Kind),
 		CommonModuleID:           module.CommonModuleID,

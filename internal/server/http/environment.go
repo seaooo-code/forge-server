@@ -28,6 +28,7 @@ type environmentRequest struct {
 	Code              string `json:"code"`
 	DefaultUpdateMode string `json:"defaultUpdateMode"`
 	Description       string `json:"description"`
+	Icon              string `json:"icon"`
 	Name              string `json:"name"`
 	// Protected 不传时按受保护处理，见 docs/permissions.md。
 	Protected              *bool  `json:"protected"`
@@ -39,6 +40,7 @@ type environmentRequest struct {
 type environmentResponse struct {
 	AllowTestPlans           bool   `json:"allowTestPlans"`
 	DefaultUpdateMode        string `json:"defaultUpdateMode"`
+	Icon                     string `json:"icon"`
 	ID                       string `json:"id"`
 	Name                     string `json:"name"`
 	Protected                bool   `json:"protected"`
@@ -142,6 +144,7 @@ func bindEnvironmentRequest(c echo.Context) (domain.EnvironmentInput, bool) {
 
 	return domain.EnvironmentInput{
 		Code:                   request.Code,
+		Icon:                   request.Icon,
 		Name:                   request.Name,
 		Status:                 domain.EnvironmentStatus(request.Status),
 		Tone:                   request.Tone,
@@ -169,8 +172,14 @@ func environmentErrorResponse(c echo.Context, err error) error {
 }
 
 func newEnvironmentResponse(environment domain.Environment) environmentResponse {
+	icon := environment.Icon
+	if icon == "" {
+		icon = domain.DefaultEnvironmentIcon
+	}
+
 	return environmentResponse{
 		ID:                       environment.Code,
+		Icon:                     icon,
 		Name:                     environment.Name,
 		Status:                   string(environment.Status),
 		Tone:                     environment.Tone,

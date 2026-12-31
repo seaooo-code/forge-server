@@ -55,6 +55,7 @@ type Module struct {
 	CodeSourceProvider CodeSourceProvider
 	ConnectionName     string
 	CreatedAt          time.Time
+	Description        string
 	ID                 string
 	Kind               ModuleKind
 	CommonModuleID     string
@@ -71,6 +72,7 @@ type Module struct {
 type ModuleInput struct {
 	ApplicationID  string
 	CommonModuleID string
+	Description    string
 	ID             string
 	Kind           ModuleKind
 	Name           string

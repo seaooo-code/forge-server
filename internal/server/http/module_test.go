@@ -116,7 +116,8 @@ func TestGetModule(t *testing.T) {
 		t.Fatalf("decode response: %v", err)
 	}
 	if response.Module.ID != "module-home" || response.Module.RepositoryID != "1001" || response.Module.CodeSourceConnectionID != "code-source-1" ||
-		response.Module.RepositoryProvider != "gitlab" || response.Module.CommonModuleID != "module-common" {
+		response.Module.RepositoryProvider != "gitlab" || response.Module.CommonModuleID != "module-common" ||
+		response.Module.Description != "用户资料业务模块" {
 		t.Fatalf("unexpected module detail: %#v", response.Module)
 	}
 	if response.Module.BuildConfig.DockerfilePath != "Dockerfile" || response.Module.BuildConfig.AutoBuildEnvironment != "qa" ||
@@ -154,7 +155,7 @@ func TestCreateModule(t *testing.T) {
 	}
 	if lastInput.Repository.ConnectionID != "code-source-1" || lastInput.Repository.ExternalRepositoryID != "1001" ||
 		lastInput.BuildConfig.DockerfilePath != "apps/home/Dockerfile" || lastInput.BuildConfig.AutoBuildEnvironment != "qa" ||
-		len(lastInput.BuildConfig.AutoBuildBranches) != 2 {
+		len(lastInput.BuildConfig.AutoBuildBranches) != 2 || lastInput.Description != "用户资料业务模块" {
 		t.Fatalf("unexpected module input: %#v", lastInput)
 	}
 }
@@ -409,6 +410,7 @@ func testHTTPModule(id string, kind domain.ModuleKind) domain.Module {
 		CodeSourceProvider: domain.CodeSourceProviderGitLab,
 		ConnectionName:     "GitLab",
 		CreatedAt:          time.Date(2026, 6, 9, 14, 32, 18, 0, time.UTC),
+		Description:        "用户资料业务模块",
 		ID:                 id,
 		Kind:               kind,
 		Name:               name,
@@ -432,6 +434,7 @@ func testModuleRequest(id string) moduleRequest {
 	return moduleRequest{
 		ApplicationID:  "app-mi-car",
 		CommonModuleID: "module-common",
+		Description:    "用户资料业务模块",
 		ID:             id,
 		Kind:           domain.ModuleKindFeature,
 		Name:           "profile",
