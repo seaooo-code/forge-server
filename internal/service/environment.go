@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"forge-server/internal/domain"
@@ -91,7 +92,7 @@ func validateEnvironmentInput(input domain.EnvironmentInput) (domain.Environment
 		!domain.IsValidEnvironmentStatus(normalized.Status) ||
 		!domain.IsValidUpdateMode(normalized.DefaultUpdateMode) ||
 		!isValidEnvironmentIcon(normalized.Icon) ||
-		!isValidEnvironmentTone(normalized.Tone) {
+		!slices.Contains(domain.EnvironmentTones, normalized.Tone) {
 		return domain.EnvironmentInput{}, domain.ErrInvalidEnvironmentInput
 	}
 
@@ -126,13 +127,4 @@ func isValidEnvironmentCode(code string) bool {
 		}
 	}
 	return true
-}
-
-func isValidEnvironmentTone(tone string) bool {
-	switch tone {
-	case "amber", "blue", "emerald", "rose", "sky":
-		return true
-	default:
-		return false
-	}
 }

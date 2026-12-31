@@ -3428,11 +3428,18 @@
           "tone": {
             "description": "UI tone.",
             "enum": [
-              "amber",
-              "blue",
-              "emerald",
               "rose",
-              "sky"
+              "orange",
+              "amber",
+              "lime",
+              "emerald",
+              "teal",
+              "sky",
+              "blue",
+              "indigo",
+              "violet",
+              "fuchsia",
+              "slate"
             ],
             "type": "string"
           },
@@ -3519,11 +3526,18 @@
           "tone": {
             "description": "UI tone.",
             "enum": [
-              "amber",
-              "blue",
-              "emerald",
               "rose",
-              "sky"
+              "orange",
+              "amber",
+              "lime",
+              "emerald",
+              "teal",
+              "sky",
+              "blue",
+              "indigo",
+              "violet",
+              "fuchsia",
+              "slate"
             ],
             "type": "string"
           }
@@ -3609,11 +3623,18 @@
           "tone": {
             "description": "UI tone.",
             "enum": [
-              "amber",
-              "blue",
-              "emerald",
               "rose",
-              "sky"
+              "orange",
+              "amber",
+              "lime",
+              "emerald",
+              "teal",
+              "sky",
+              "blue",
+              "indigo",
+              "violet",
+              "fuchsia",
+              "slate"
             ],
             "type": "string"
           }

@@ -18,6 +18,12 @@ const (
 	DefaultEnvironmentIcon                     = "development"
 )
 
+// EnvironmentTones 是环境可选的颜色，数据库约束（migrations/000027）和前端调色板与它保持一致。
+var EnvironmentTones = []string{
+	"rose", "orange", "amber", "lime", "emerald", "teal",
+	"sky", "blue", "indigo", "violet", "fuchsia", "slate",
+}
+
 type Environment struct {
 	Code                     string
 	Icon                     string
