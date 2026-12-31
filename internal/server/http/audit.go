@@ -83,6 +83,7 @@ var auditRoutes = map[string]auditRoute{
 	"POST /code-source-connections/:id/verify":                     {action: "code_source.verify", resourceType: "code_source", id: "param:id"},
 	"GET /code-sources/github/install/callback":                    {action: "code_source.github_install", resourceType: "code_source"},
 	"POST /environments":                                           {action: "environment.create", resourceType: "environment", id: "response:environment.id"},
+	"PUT /environments/order":                                      {action: "environment.reorder", resourceType: "environment"},
 	"PATCH /environments/:code":                                    {action: "environment.update", resourceType: "environment", id: "param:code"},
 	"POST /feishu/users":                                           {skip: true},
 	"POST /me/test-accounts":                                       {action: "test_account.add", resourceType: "user"},

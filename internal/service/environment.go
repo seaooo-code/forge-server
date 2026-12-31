@@ -12,6 +12,7 @@ type EnvironmentRepository interface {
 	CreateEnvironment(ctx context.Context, input domain.EnvironmentInput) (domain.Environment, error)
 	GetEnvironmentDetail(ctx context.Context, code string) (domain.Environment, error)
 	ListEnvironments(ctx context.Context) ([]domain.Environment, error)
+	ReorderEnvironments(ctx context.Context, codes []string) error
 	UpdateEnvironment(ctx context.Context, code string, input domain.EnvironmentInput) (domain.Environment, error)
 }
 
@@ -60,6 +61,25 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, code string,
 	}
 
 	return s.repository.UpdateEnvironment(ctx, normalizedCode, normalized)
+}
+
+// ReorderEnvironments 按 codes 的先后保存当前租户的环境顺序，codes 必须正好是全部环境，返回调整后的列表。
+func (s *EnvironmentService) ReorderEnvironments(ctx context.Context, codes []string) ([]domain.Environment, error) {
+	seen := make(map[string]struct{}, len(codes))
+	for _, code := range codes {
+		if _, duplicated := seen[code]; duplicated || !isValidEnvironmentCode(code) {
+			return nil, domain.ErrInvalidEnvironmentInput
+		}
+		seen[code] = struct{}{}
+	}
+	if len(codes) == 0 {
+		return nil, domain.ErrInvalidEnvironmentInput
+	}
+
+	if err := s.repository.ReorderEnvironments(ctx, codes); err != nil {
+		return nil, err
+	}
+	return s.repository.ListEnvironments(ctx)
 }
 
 func validateEnvironmentInput(input domain.EnvironmentInput) (domain.EnvironmentInput, error) {

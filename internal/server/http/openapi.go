@@ -174,6 +174,19 @@ func baseOpenAPIDocument() *openapi3.T {
 					return op
 				}(),
 			}),
+			openapi3.WithPath("/api/v1/environments/order", &openapi3.PathItem{
+				Put: func() *openapi3.Operation {
+					op := operation("reorderEnvironments", "Reorder environments", []string{"Environments"}, responses(
+						response(http.StatusOK, "Environment list in the new order.", schemaRef("EnvironmentsResponse")),
+						response(http.StatusBadRequest, "Invalid environment request.", schemaRef("ErrorResponse")),
+						response(http.StatusForbidden, "Current user cannot manage environments.", schemaRef("ErrorResponse")),
+						response(http.StatusConflict, "error is \"environment order outdated\": codes is not exactly the current set of environments.", schemaRef("ErrorResponse")),
+						response(http.StatusInternalServerError, "Server error.", schemaRef("ErrorResponse")),
+					))
+					op.RequestBody = requestBody("Environment order payload.", schemaRef("EnvironmentOrderRequest"))
+					return op
+				}(),
+			}),
 			openapi3.WithPath("/api/v1/environments/{code}", &openapi3.PathItem{
 				Get: func() *openapi3.Operation {
 					op := operation("getEnvironmentDetail", "Get environment detail", []string{"Environments"}, responses(
@@ -1319,6 +1332,7 @@ func baseOpenAPIDocument() *openapi3.T {
 				"Environment":                           schemaValue(environmentSchema()),
 				"EnvironmentCreateRequest":              schemaValue(environmentCreateRequestSchema()),
 				"EnvironmentUpdateRequest":              schemaValue(environmentCreateRequestSchema()),
+				"EnvironmentOrderRequest":               schemaValue(environmentOrderRequestSchema()),
 				"EnvironmentsResponse":                  schemaValue(environmentsResponseSchema()),
 				"EnvironmentDetailResponse":             schemaValue(environmentDetailResponseSchema()),
 				"Pagination":                            schemaValue(paginationSchema()),
@@ -1690,6 +1704,11 @@ func environmentCreateRequestSchema() *openapi3.Schema {
 		WithProperty("allowTestPlans", boolSchema("Whether test plans in this environment take effect in client manifest resolution. Defaults to false.")).
 		WithProperty("defaultUpdateMode", enumStringSchema("Update mode of new releases that do not specify one. Defaults to next_launch.", "", string(domain.UpdateModeNextLaunch), string(domain.UpdateModeImmediate))).
 		WithProperty("protected", boolSchema("Whether the environment is protected. Defaults to true when omitted."))
+}
+
+func environmentOrderRequestSchema() *openapi3.Schema {
+	return objectSchema("codes").
+		WithProperty("codes", stringArraySchema("Ids of all environments of the tenant in display order, without duplicates."))
 }
 
 func environmentDetailSchema() *openapi3.Schema {

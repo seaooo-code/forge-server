@@ -22,7 +22,7 @@
 | 权限 | 说明 |
 | --- | --- |
 | `application:create` | 新建应用 |
-| `environment:manage` | 新增、编辑环境，包括「受保护环境」标记 |
+| `environment:manage` | 新增、编辑环境，包括「受保护环境」标记；调整环境顺序 |
 | `storage:manage` | 管理存储配置 |
 | `code_source:manage` | 管理代码源连接、GitHub App |
 | `build_adapter:manage` | 新增、编辑、停用构建适配器 |

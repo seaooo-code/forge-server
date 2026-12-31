@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -192,6 +193,69 @@ func TestIntegrationTenantScopedQueries(t *testing.T) {
 	}); !errors.Is(err, domain.ErrStorageConfigurationNotFound) {
 		t.Fatalf("expected cross tenant storage rejected, got %v", err)
 	}
+}
+
+// 调整环境顺序只影响当前租户；和现有环境对不上时整体拒绝；新建的环境排在最后。
+func TestIntegrationReorderEnvironments(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := context.Background()
+	environments := NewEnvironmentRepository(pool)
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	tenantA, tenantB := "tnt-order-a-"+suffix, "tnt-order-b-"+suffix
+	create := func(tenantID, code string) {
+		t.Helper()
+		if _, err := environments.CreateEnvironment(domain.WithTenant(ctx, tenantID), domain.EnvironmentInput{
+			Code: code, Icon: domain.DefaultEnvironmentIcon, Name: code, Status: domain.EnvironmentStatusHealthy, Tone: "blue",
+			StorageConfigurationID: "storage-" + tenantID, DefaultUpdateMode: domain.UpdateModeNextLaunch,
+		}); err != nil {
+			t.Fatalf("create environment %s: %v", code, err)
+		}
+	}
+	expectOrder := func(tenantID string, want ...string) {
+		t.Helper()
+		list, err := environments.ListEnvironments(domain.WithTenant(ctx, tenantID))
+		if err != nil {
+			t.Fatalf("list environments: %v", err)
+		}
+		got := make([]string, 0, len(list))
+		for _, environment := range list {
+			got = append(got, environment.Code)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("expected %s order %v, got %v", tenantID, want, got)
+		}
+	}
+	for _, tenantID := range []string{tenantA, tenantB} {
+		for _, statement := range []string{
+			`insert into tenants (id, name, status, sort_order) values ($1, 't', 'active', 1)`,
+			`insert into users (id, tenant_id, name) values ('user-' || $1::text, $1, 'owner')`,
+			`insert into storage_configurations (id, tenant_id, name, adapter, bucket, endpoint, region, owner_user_id, access_key_id, secret_access_key_encrypted, status, sort_order)
+				values ('storage-' || $1::text, $1, 's', 'S3', 'b', 'http://s3.example.com', 'r', 'user-' || $1::text, 'k', '', 'healthy', 1)`,
+		} {
+			if _, err := pool.Exec(ctx, statement, tenantID); err != nil {
+				t.Fatalf("seed tenant: %v", err)
+			}
+		}
+		for _, code := range []string{"test", "staging", "prod"} {
+			create(tenantID, code)
+		}
+	}
+
+	if err := environments.ReorderEnvironments(domain.WithTenant(ctx, tenantA), []string{"prod", "test", "staging"}); err != nil {
+		t.Fatalf("reorder environments: %v", err)
+	}
+	expectOrder(tenantA, "prod", "test", "staging")
+	expectOrder(tenantB, "test", "staging", "prod")
+
+	for _, codes := range [][]string{{"staging", "prod"}, {"staging", "prod", "missing"}, {"staging", "prod", "test", "missing"}} {
+		if err := environments.ReorderEnvironments(domain.WithTenant(ctx, tenantA), codes); !errors.Is(err, domain.ErrEnvironmentOrderOutdated) {
+			t.Fatalf("expected %v rejected, got %v", codes, err)
+		}
+	}
+	expectOrder(tenantA, "prod", "test", "staging")
+
+	create(tenantA, "dev")
+	expectOrder(tenantA, "prod", "test", "staging", "dev")
 }
 
 // integrationCtx 让仓储测试以系统范围执行：种子数据覆盖所有租户，和后台任务、worker 的调用方式一致。

@@ -516,7 +516,7 @@ func (r *ApplicationRepository) listApplicationEnvironments(ctx context.Context,
 		from application_environment_bindings b
 		join environments e on e.id = b.environment_id
 		where b.application_id = $1
-		order by b.sort_order asc, e.sort_order asc
+		order by e.sort_order asc, e.code asc
 	`, applicationID)
 	if err != nil {
 		return nil, fmt.Errorf("query application environments: %w", err)

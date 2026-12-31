@@ -104,7 +104,7 @@ func (r *ReleaseHealthRepository) ListReleaseHealthPolicies(ctx context.Context,
 		join environments e on e.id = b.environment_id
 		left join release_health_policies p on p.application_id = b.application_id and p.environment_id = b.environment_id
 		where b.application_id = $1
-		order by b.sort_order, e.code
+		order by e.sort_order, e.code
 	`, applicationID, defaultPolicy.WindowMinutes, defaultPolicy.MinUsers, defaultPolicy.MaxFailureRate, defaultPolicy.MinDelta, defaultPolicy.AutoStopGray)
 	if err != nil {
 		return nil, fmt.Errorf("query release health policies: %w", err)

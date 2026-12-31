@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"forge-server/internal/domain"
 
@@ -263,6 +264,51 @@ func (r *EnvironmentRepository) UpdateEnvironment(ctx context.Context, code stri
 		return domain.Environment{}, fmt.Errorf("update environment: %w", err)
 	}
 	return environment, nil
+}
+
+// ReorderEnvironments 按 codes 的先后重写当前租户的环境顺序。codes 和现有环境对不上时不改任何一条。
+func (r *EnvironmentRepository) ReorderEnvironments(ctx context.Context, codes []string) error {
+	tenantID, err := domain.TenantIDFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin reorder environments: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// 固定按 id 加锁，两个人同时调整时依次执行，不会互相死锁。
+	rows, err := tx.Query(ctx, `
+		select code from environments where tenant_id = $1 order by id for update
+	`, tenantID)
+	if err != nil {
+		return fmt.Errorf("lock environments: %w", err)
+	}
+	current, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("lock environments: %w", err)
+	}
+	requested := slices.Clone(codes)
+	slices.Sort(requested)
+	slices.Sort(current)
+	if !slices.Equal(requested, current) {
+		return domain.ErrEnvironmentOrderOutdated
+	}
+
+	// 顺序不是环境配置，不更新 updated_at。
+	if _, err := tx.Exec(ctx, `
+		update environments e
+		set sort_order = o.position * 10
+		from unnest($2::text[]) with ordinality as o(code, position)
+		where e.tenant_id = $1 and e.code = o.code
+	`, tenantID, codes); err != nil {
+		return fmt.Errorf("reorder environments: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit reorder environments: %w", err)
+	}
+	return nil
 }
 
 type environmentRow interface {
