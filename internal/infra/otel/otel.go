@@ -57,6 +57,16 @@ func NewTracerProvider(ctx context.Context, cfg config.TelemetryConfig) (Shutdow
 		sdktrace.WithResource(res),
 	)
 
+	otelapi.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+	otelapi.SetTracerProvider(traceProvider)
+
+	if !cfg.HTTPLogsEnabled {
+		return traceProvider.Shutdown, nil
+	}
+
 	logExporterOptions := []otlploghttp.Option{
 		otlploghttp.WithEndpointURL(normalizeOTLPEndpoint(cfg.OTLPLogEndpoint, "/v1/logs")),
 	}
@@ -74,11 +84,6 @@ func NewTracerProvider(ctx context.Context, cfg config.TelemetryConfig) (Shutdow
 		sdklog.WithResource(res),
 	)
 
-	otelapi.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{},
-		propagation.Baggage{},
-	))
-	otelapi.SetTracerProvider(traceProvider)
 	logglobal.SetLoggerProvider(logProvider)
 
 	return func(ctx context.Context) error {

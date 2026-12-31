@@ -51,7 +51,9 @@ type HTTPConfig struct {
 }
 
 type TelemetryConfig struct {
-	Enabled         bool
+	Enabled bool
+	// HTTPLogsEnabled 控制是否导出带请求体和响应体的 http.exchange 日志。只按字段名脱敏，仍可能带出敏感内容，默认关闭。
+	HTTPLogsEnabled bool
 	ServiceName     string
 	ServiceVersion  string
 	Environment     string
@@ -356,6 +358,7 @@ func Load() (Config, error) {
 		},
 		Telemetry: TelemetryConfig{
 			Enabled:         boolEnv("OTEL_ENABLED", false),
+			HTTPLogsEnabled: boolEnv("OTEL_HTTP_LOGS_ENABLED", false),
 			ServiceName:     stringEnv("OTEL_SERVICE_NAME", "forge-server"),
 			ServiceVersion:  stringEnv("OTEL_SERVICE_VERSION", "0.1.0"),
 			Environment:     stringEnv("OTEL_DEPLOYMENT_ENVIRONMENT", appEnv),

@@ -223,9 +223,11 @@ OTEL_DEPLOYMENT_ENVIRONMENT=local
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 ```
 
-可使用 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 和 `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` 分别覆盖 trace 与 log 地址，使用对应的 `*_HEADERS` 传递采集密钥。
+默认只导出请求耗时（trace），不含请求体和响应体，也不记录 `/healthz`、`/readyz` 和 `/metrics`。可使用 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 和 `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` 分别覆盖 trace 与 log 地址，使用对应的 `*_HEADERS` 传递采集密钥。
 
-启用后会采集 Echo 入站请求、飞书出站请求和结构化 `http.exchange` 日志。当前 HTTP exchange 日志包含原始查询参数、header、请求体和响应体，**不会自动脱敏**；生产环境启用前必须评估敏感信息暴露风险。
+启用后会采集 Echo 入站请求，以及对飞书、GitHub 和 GitLab 的出站请求。
+
+另设 `OTEL_HTTP_LOGS_ENABLED=true` 会额外导出 `http.exchange` 日志，内容包含查询参数、header、完整请求体和响应体，产物下载的整个文件也会读进内存。日志**只按字段名脱敏**，字段名看不出敏感性的内容（例如密钥类构建变量的 `value`）会以明文导出，生产环境不要打开。
 
 ## 项目结构
 

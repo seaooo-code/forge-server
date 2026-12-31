@@ -39,8 +39,9 @@ func TestTelemetryLogsHTTPPayloads(t *testing.T) {
 
 	e := New(config.Config{
 		Telemetry: config.TelemetryConfig{
-			Enabled:     true,
-			ServiceName: "forge-server",
+			Enabled:         true,
+			HTTPLogsEnabled: true,
+			ServiceName:     "forge-server",
 		},
 	}, Dependencies{})
 
@@ -102,6 +103,41 @@ func TestTelemetryLogsHTTPPayloads(t *testing.T) {
 	}
 	if got := mapLookup(t, response, "statusCode").AsInt64(); got != int64(http.StatusServiceUnavailable) {
 		t.Fatalf("expected response status %d, got %d", http.StatusServiceUnavailable, got)
+	}
+}
+
+func TestTelemetryDefaultsToRequestSpansOnly(t *testing.T) {
+	spanRecorder := tracetest.NewSpanRecorder()
+	traceProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spanRecorder))
+	previousTraceProvider := otel.GetTracerProvider()
+	otel.SetTracerProvider(traceProvider)
+
+	logExporter := &memoryLogExporter{}
+	logProvider := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(logExporter)))
+	previousLogProvider := logglobal.GetLoggerProvider()
+	logglobal.SetLoggerProvider(logProvider)
+
+	t.Cleanup(func() {
+		_ = logProvider.Shutdown(context.Background())
+		logglobal.SetLoggerProvider(previousLogProvider)
+		_ = traceProvider.Shutdown(context.Background())
+		otel.SetTracerProvider(previousTraceProvider)
+	})
+
+	e := New(config.Config{
+		Telemetry: config.TelemetryConfig{Enabled: true, ServiceName: "forge-server"},
+	}, Dependencies{BuildQueueService: fakeBuildQueueService{}})
+
+	for _, path := range []string{"/healthz", "/metrics", "/api/v1/setup/status"} {
+		e.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+	}
+
+	spans := spanRecorder.Ended()
+	if len(spans) != 1 || spans[0].Name() != "GET /api/v1/setup/status" {
+		t.Fatalf("expected only the API request span, got %d spans: %v", len(spans), spans)
+	}
+	if records := logExporter.Records(); len(records) != 0 {
+		t.Fatalf("expected no http.exchange logs by default, got %d", len(records))
 	}
 }
 
