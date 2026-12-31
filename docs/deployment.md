@@ -8,10 +8,10 @@
 
 | 阶段 | 镜像 | 说明 |
 | --- | --- | --- |
-| 构建 | `golang:1.25-bookworm` | 从公共 Go 模块代理下载依赖，静态编译 `forge-server`、`forge-migrate` 和 `forge-worker` |
+| 构建 | `golang:1.25-bookworm` | 从公共 Go 模块代理下载依赖，静态编译 `forge-server`、`forge-migrate`、`forge-admin` 和 `forge-worker` |
 | 运行 | `debian:bookworm-slim` | 安装 `ca-certificates`、`tzdata` 和健康检查使用的 `wget`，以 `work` 用户（uid 10000）运行 |
 
-- 镜像内容：`/app/forge-server`、`/app/forge-migrate`、`/app/forge-worker`、`/app/migrations/`，工作目录 `/app`，默认启动 `forge-server`，监听 `8080`。API 和 worker 共用同一个镜像，用环境变量 `FORGE_ROLE` 选择启动哪个进程（见第 6 节）。镜像里没有 git 和 Docker。
+- 镜像内容：`/app/forge-server`、`/app/forge-migrate`、`/app/forge-admin`、`/app/forge-worker`、`/app/migrations/`，工作目录 `/app`，默认启动 `forge-server`，监听 `8080`。API 和 worker 共用同一个镜像，用环境变量 `FORGE_ROLE` 选择启动哪个进程（见第 6 节）。镜像里没有 git 和 Docker。迁移与管理工具随 Server 镜像发布，不单独发布镜像。
 - 镜像里不包含 `.env`，所有配置通过环境变量注入（`.dockerignore` 排除了 `.env*`）。
 - 默认镜像只依赖 Docker Hub 和公共 Go 模块代理，不需要公司网络。
 - 只使用标准 Dockerfile 语法，本地 Docker 和不支持 BuildKit 扩展的构建平台都能构建。

@@ -2,6 +2,8 @@
 
 Forge Server 是 RN Bundle 交付平台的后端服务，负责应用与模块管理、GitHub / GitLab 代码源接入、构建任务编排、S3 产物存储、发布路由与提测单，以及客户端 manifest 分发。
 
+当前稳定版本为 [`v0.1.0`](docs/releases/v0.1.0.md)。版本变化见 [Changelog](CHANGELOG.md)，平台级兼容与升级规则见[版本与兼容策略](https://github.com/seaooo-code/forge-console/blob/main/docs/versioning.md)。
+
 ## 系统组成
 
 ```mermaid
@@ -187,7 +189,7 @@ rn-bundles/{应用 slug}/{模块 id}/{环境 code}/{构建记录 ID}/{dist 内�
 
 ## 部署
 
-容器镜像、环境变量、Matrix 部署空间和健康检查配置见 [部署说明](docs/deployment.md)。只处理 `gitlab_ci` 构建的 worker 可以用同一个镜像部署，需要执行 Docker 构建的 worker 使用 `Dockerfile.worker`，扩缩容机制见 [worker 扩缩容](docs/worker-scaling.md)。
+容器镜像、环境变量、Matrix 部署空间和健康检查配置见 [部署说明](docs/deployment.md)。`forge-server` 镜像包含 `/app/forge-migrate`，迁移工具不单独发布镜像。只处理 `gitlab_ci` 构建的 worker 可以用同一个镜像部署，需要执行 Docker 构建的 worker 使用 `Dockerfile.worker`，扩缩容机制见 [worker 扩缩容](docs/worker-scaling.md)。
 
 ## API 与健康检查
 
@@ -256,7 +258,7 @@ go vet ./...
 go test ./...
 ```
 
-公共 GitHub Actions CI 会在提交到 `main` 和 Pull Request 时执行以上检查，单独校验 OpenAPI 快照，并构建默认公共镜像和 worker 镜像。检查全部通过后，`main` 上的提交会发布 `linux/amd64` 和 `linux/arm64` 的 `forge-server`、`forge-worker` 镜像到 GHCR，标签为 `main` 和 `sha-<提交哈希>`。只有发布任务有写入 Packages 的权限，其余任务只读；重复提交会取消同一分支上仍在运行的旧任务。
+公共 GitHub Actions CI 会在提交到 `main`、`v*` 标签和 Pull Request 时执行以上检查，单独校验 OpenAPI 快照，并构建默认公共镜像和 worker 镜像。检查全部通过后，`main` 上的提交会发布 `linux/amd64` 和 `linux/arm64` 的 `forge-server`、`forge-worker` 镜像到 GHCR，标签为 `main` 和 `sha-<提交哈希>`，并通知已配置的 Dokploy 环境重新部署。`vX.Y.Z` 标签会发布同名不可变版本镜像并创建 GitHub Release，但不会触发 Dokploy。只有发布任务有写入 Packages 的权限，其余任务只读；重复提交会取消同一分支或标签上仍在运行的旧任务。
 
 目录分层与提交规范以 [`AGENTS.md`](AGENTS.md) 为准。数据库迁移规则（增量文件、自动执行、可重复执行）也在其中。
 
