@@ -193,7 +193,7 @@ func (w *Worker) runOnce(acquireCtx context.Context, buildsCtx context.Context, 
 
 	leaseCtx, cancelLease := context.WithCancelCause(buildsCtx)
 	defer cancelLease(nil)
-	buildCtx, cancelTimeout := context.WithTimeout(leaseCtx, w.buildTimeout)
+	buildCtx, cancelTimeout := context.WithTimeout(domain.WithTenant(leaseCtx, record.TenantID), w.buildTimeout)
 	defer cancelTimeout()
 
 	heartbeatDone := make(chan struct{})
@@ -206,7 +206,7 @@ func (w *Worker) runOnce(acquireCtx context.Context, buildsCtx context.Context, 
 	<-heartbeatDone
 
 	// 状态写回不受构建上下文取消影响。
-	writeCtx := context.WithoutCancel(buildsCtx)
+	writeCtx := domain.WithTenant(context.WithoutCancel(buildsCtx), record.TenantID)
 	switch cause := context.Cause(leaseCtx); {
 	case execErr == nil:
 		if _, err := w.builds.CompleteBuildRecord(writeCtx, record.ID, holder, completion); err != nil {

@@ -36,7 +36,8 @@ const (
 )
 
 type BuildRecord struct {
-	ID string
+	ID       string
+	TenantID string
 	// Number 是模块内单调递增的构建号。
 	Number          int64
 	ApplicationID   string

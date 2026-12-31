@@ -738,6 +738,7 @@ func buildRecordSelectSQL(buildRecordSourceSQL string, extraJoinSQL string) stri
 	return `
 		select
 			br.id,
+			m.tenant_id,
 			br.number,
 			a.id as application_id,
 			a.slug as application_slug,
@@ -839,6 +840,7 @@ func scanBuildRecord(row buildRecordRow, secrets SecretBox) (domain.BuildRecord,
 	var providedCapabilities, requiredCapabilities []byte
 	if err := row.Scan(
 		&record.ID,
+		&record.TenantID,
 		&record.Number,
 		&record.ApplicationID,
 		&record.ApplicationSlug,

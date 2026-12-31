@@ -28,6 +28,13 @@ func TestIntegrationBuildLeaseFencing(t *testing.T) {
 	if err != nil || acquired.ID != created.ID {
 		t.Fatalf("acquire: id=%s err=%v", acquired.ID, err)
 	}
+	var tenantID string
+	if err := pool.QueryRow(ctx, `select tenant_id from modules where id = $1`, moduleID).Scan(&tenantID); err != nil {
+		t.Fatalf("query module tenant: %v", err)
+	}
+	if acquired.TenantID != tenantID {
+		t.Fatalf("expected acquired build tenant %q, got %q", tenantID, acquired.TenantID)
+	}
 	if err := repository.RenewBuildLease(ctx, created.ID, "worker-a", time.Minute); err != nil {
 		t.Fatalf("renew by holder: %v", err)
 	}

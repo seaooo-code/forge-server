@@ -30,6 +30,25 @@ func TestWorkerRunOnceCompletesBuildRecord(t *testing.T) {
 	}
 }
 
+func TestWorkerRunOnceScopesBuildToRecordTenant(t *testing.T) {
+	record := testWorkerBuildRecord("build-1")
+	record.TenantID = "tenant-a"
+	repository := newFakeWorkerBuildRepository(record)
+	executor := &tenantScopeRecordingExecutor{}
+	worker := newTestWorker(repository, executor, Options{})
+
+	acquired, err := worker.runOnce(context.Background(), context.Background(), "worker-1")
+	if err != nil || !acquired {
+		t.Fatalf("run once: acquired=%v err=%v", acquired, err)
+	}
+	if executor.err != nil || executor.scope.TenantID != record.TenantID || executor.scope.System {
+		t.Fatalf("expected tenant-scoped executor context, got scope=%+v err=%v", executor.scope, executor.err)
+	}
+	if repository.completeCalls != 1 || repository.failCalls != 0 {
+		t.Fatalf("expected scoped build to complete, got complete=%d fail=%d", repository.completeCalls, repository.failCalls)
+	}
+}
+
 func TestWorkerRunOnceFailsBuildRecord(t *testing.T) {
 	repository := newFakeWorkerBuildRepository(testWorkerBuildRecord("build-1"))
 	worker := newTestWorker(repository, fakeWorkerExecutor{err: errors.New("docker build failed")}, Options{})
@@ -208,7 +227,7 @@ func newTestWorker(repository *fakeWorkerBuildRepository, executor BuildExecutor
 }
 
 func testWorkerBuildRecord(id string) domain.BuildRecord {
-	return domain.BuildRecord{ID: id, ModuleID: "module-profile", Environment: "qa"}
+	return domain.BuildRecord{ID: id, TenantID: "tenant-a", ModuleID: "module-profile", Environment: "qa"}
 }
 
 type fakeWorkerBuildRepository struct {
@@ -324,6 +343,16 @@ type fakeWorkerExecutor struct {
 	delay      time.Duration
 	started    chan<- struct{}
 	release    <-chan struct{}
+}
+
+type tenantScopeRecordingExecutor struct {
+	scope domain.TenantScope
+	err   error
+}
+
+func (e *tenantScopeRecordingExecutor) Execute(ctx context.Context, _ domain.BuildRecord) (domain.BuildRecordCompletion, error) {
+	e.scope, e.err = domain.TenantScopeFromContext(ctx)
+	return domain.BuildRecordCompletion{ArtifactKey: "rn-bundles/build-1"}, e.err
 }
 
 func (e fakeWorkerExecutor) Execute(context.Context, domain.BuildRecord) (domain.BuildRecordCompletion, error) {
